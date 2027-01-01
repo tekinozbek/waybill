@@ -569,12 +569,13 @@ end
 
 -- Finds a train that will be free within this many ticks, and would still be there earlier than the one that was chosen: it
 -- unloads its last items, or it has just ended its trip and gets a new one from the next round on. Gives its id, or nil.
+-- Looking for a way takes long, so this only tries the few that could be there first.
 local function nearly_free(stop, choice, longest)
   local provider, train = choice.from, choice.record.train
   local most = choice.to_provider / trains.top_speed(train) - WORTH_WAITING
   if choice.load.urgent or most <= 0 then return end
-  local force, surface = train.front_stock.force, train.front_stock.surface
-  local function would_do(record, left)
+  local force, surface, goal = train.front_stock.force, train.front_stock.surface, provider.stop.entity.position
+  local function would_do(record)
     local own, facts = trains.settings(record).networks, trains.facts(record)
     if facts.stacks > trains.facts(choice.record).stacks or (errands.fuel(record.train) or 1) < errands.LOW then return false end
     if not (trains.fits(facts, stop) and trains.fits(facts, provider.stop) and trains.can_take(facts, choice.load.parts)) then return false end
@@ -583,18 +584,33 @@ local function nearly_free(stop, choice, longest)
     end
     local key = trains.way_key(provider.stop.entity, facts)
     local at = storage.stops[record.at]
-    if not at or not trains.is_new_way(trains.no_way_since(at, key)) then return false end
-    local way = at == provider.stop and 0 or trains.way_on(facts, at.entity, provider.stop.entity)
-    return trains.remember_way(at, key, way ~= nil) and left + way / trains.top_speed(record.train) < most
+    if not at or not at.entity.connected_rail or not trains.is_new_way(trains.no_way_since(at, key)) then return false end
+    return true
   end
+  local list = {}
   for id, record in pairs(storage.trains) do
     if record.train.valid and record.at and storage.stops[record.at] and storage.stops[record.at].entity.valid
       and record.train.front_stock.force == force and record.train.front_stock.surface == surface then
       local trip = storage.trips[id]
       local left = trip and trip.to == storage.stops[record.at].entity and trips.time_left(trip)
       if not trip and not trains.seems_not_free(record) and record.since > storage.round.tick and trains.is_at(record.train, storage.stops[record.at].entity) then left = 0 end
-      if left and left <= longest and would_do(record, left) then return id end
+      if left and left <= longest then
+        -- No track is shorter than the straight line.
+        local at, speed = storage.stops[record.at], trains.top_speed(record.train)
+        local x, y = at.entity.position.x - goal.x, at.entity.position.y - goal.y
+        local soonest = left + math.sqrt(x * x + y * y) / speed
+        if soonest < most and would_do(record) then list[#list + 1] = { id = id, at = at, left = left, speed = speed, soonest = soonest, facts = trains.facts(record) } end
+      end
     end
+  end
+  table.sort(list, function(a, b)
+    if a.soonest ~= b.soonest then return a.soonest < b.soonest end
+    return a.id < b.id
+  end)
+  for i = 1, math.min(#list, MOST_TRIES) do
+    local one = list[i]
+    local way = one.at == provider.stop and 0 or trains.way_on(one.facts, one.at.entity, provider.stop.entity)
+    if trains.remember_way(one.at, trains.way_key(provider.stop.entity, one.facts), way ~= nil) and one.left + way / one.speed < most then return one.id end
   end
 end
 
@@ -785,7 +801,8 @@ local function send(stop, needs, only_keep)
         for _, part in ipairs(choice.load.parts) do
           local why = reason(7, "waiting", "waybill.train-near", near)
           why.normal, why.from = true, choice.from
-          because(part.need, why)
+          -- This is what it does now, whatever is wrong with other trains or providers.
+          part.need.why = why
         end
         break
       end

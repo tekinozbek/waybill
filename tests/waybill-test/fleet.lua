@@ -229,17 +229,18 @@ return function(test, part)
   end
 
   -- A long track from east to west. One train unloads next to the provider, and the only free one is far away.
-  local function nearly_free(y, stock, left, run, start)
+  -- With "west", it unloads behind the provider, so nobody else needs the rails there.
+  local function nearly_free(y, stock, left, run, start, west)
     local ids = network("Line " .. y)
     for x = -15, 319, 2 do put("straight-rail", x, y, EAST) end
     local line = {
-      from = stop_at("Line from " .. y, "station", 101, y - 2, WEST, ids), to = stop_at("Line to " .. y, "station", 31, y - 2, WEST, ids),
-      other = stop_at("Line other " .. y, "station", 151, y - 2, WEST, ids),
-      near = train_of(SHORT, 175, y, WEST, ids), far = train_of(SHORT, 290, y, WEST, ids),
+      from = stop_at("Line from " .. y, "station", 101, y - 2, WEST, ids), to = stop_at("Line to " .. y, "station", west and 131 or 31, west and y + 2 or y - 2, west and EAST or WEST, ids),
+      other = stop_at("Line other " .. y, "station", west and 71 or 151, y - 2, WEST, ids),
+      near = train_of(SHORT, west and 90 or 175, y, WEST, ids), far = train_of(SHORT, 290, y, WEST, ids),
     }
     chest_at(line.from, 0, -1.5).insert({ name = "iron-plate", count = 4800 })
     chest_at(line.other, 0, -1.5)
-    local chest = chest_at(line.to, 0, -1.5)
+    local chest = chest_at(line.to, 0, west and 1.5 or -1.5)
     if stock > 0 then chest.insert({ name = "iron-plate", count = stock }) end
     hook("set", line.from, { lines = { { id = 1, way = "provide", item = "iron-plate", hold = 0, room = 0 } } })
     hook("set", line.other, { lines = { { id = 1, way = "request", item = "coal", hold = 0, room = 2000 } } })
@@ -753,6 +754,67 @@ return function(test, part)
         end
         if tick == 5000 then same("step left over was reached " .. tostring(clean), sent ~= nil, true) end
       end
+    end
+  end
+
+  -- The rail of a stop is gone while a train unloads there, and another load could wait for that train.
+  cases[#cases + 1] = function()
+    return nearly_free(-69, 2400, 300, function(line, since)
+      if since == 0 then
+        for _, rail in pairs(game.surfaces["trips"].find_entities_filtered({ type = "straight-rail", position = line.other.connected_rail.position, radius = 0.5 })) do rail.destroy() end
+        same("step the rail is gone", { line.other.connected_rail, line.near.valid and trip(line.near).stage }, { nil, "unloading" })
+      end
+      if since == 200 then same("a stop without a rail stops nothing, and the other train goes", trip(line.far) and trip(line.far).from == line.from, true) end
+    end, nil, true)
+  end
+
+  -- It always looks as if the train will be empty in 40 ticks. After 25 seconds, that is long enough.
+  cases[#cases + 1] = function()
+    local began, near, went
+    return nearly_free(-77, 2400, 300, function(line, since, tick)
+      if since == 0 then
+        line.stops = true
+        began = trip(line.near).unloads.since
+      end
+      local amount = math.max(1, math.ceil(2000 * 40 / (tick + storage.start - 1 - began + 40)))
+      local more = line.near.get_item_count("coal") - amount
+      if since <= 2000 and more > 0 then line.near.remove_item({ name = "coal", count = more }) end
+      if say(line.to) == "waiting waybill.train-near" then near = near or since end
+      if trip(line.far) then went = went or since end
+      if since == 2000 then
+        same("a load waits for 25 seconds at most", { near and near < 100, went and went > 1300 and went < 1700 or went or false }, { true, true })
+      end
+    end)
+  end
+
+  -- Many trains are nearly empty, and none of them has a way to the provider.
+  cases[#cases + 1] = function()
+    local others = {}
+    for i = 1, 6 do
+      local track = next_track()
+      others[i] = { stop = track.bottom, train = train_of(SHORT, track.x, 47, SOUTH, network("Line 69")) }
+      others[i].train.insert({ name = "coal", count = 2000 })
+    end
+    local most
+    local work = nearly_free(69, 2400, 300, function(line, since)
+      if since == 0 then
+        line.near.manual_mode = true
+        hook("calls", "trains", "way_on")
+      end
+      if since == 400 then
+        most = hook("calls")
+        same("only a few ways are looked for in one tick", { most > 1 and most <= 4 or most, trip(line.far) and trip(line.far).from == line.from }, { true, true })
+      end
+    end)
+    return function(tick)
+      for _, one in pairs(others) do
+        if tick == 2 then
+          one.train.manual_mode = false
+          hook("call", "trips", "deliver", one.train, one.stop, { { item = "coal", amount = 2000, from_wires = {}, to_wires = { red = true } } })
+        end
+        if tick % 10 == 0 and trip(one.train) and trip(one.train).stage == "unloading" and one.train.get_item_count() > 300 then one.train.remove_item({ name = "coal", count = 50 }) end
+      end
+      work(tick)
     end
   end
 

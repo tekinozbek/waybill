@@ -61,6 +61,18 @@ remote.add_interface("waybill-test-hook", {
     script.get_event_handler(data.name)(data)
   end,
   call = function(file, name, ...) return files[file][name](...) end,
+  -- Counts how often this function is called in one tick from now on. Without a name, it gives the most in any tick.
+  calls = function(file, name)
+    if not file then return storage.most_calls end
+    local run, tick, count = files[file][name], 0, 0
+    storage.most_calls = 0
+    files[file][name] = function(...)
+      if game.tick ~= tick then tick, count = game.tick, 0 end
+      count = count + 1
+      storage.most_calls = math.max(storage.most_calls, count)
+      return run(...)
+    end
+  end,
   stop = function(entity) return stops.get(entity) end,
   points = function(entity) points.check(stops.get(entity)) end,
   unused = function(unit) return storage.unused[unit] ~= nil end,
