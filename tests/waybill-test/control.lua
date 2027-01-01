@@ -270,7 +270,7 @@ local function bars(train)
   return list
 end
 local function request(item, room, more)
-  local line = { way = "request", item = item, room = room }
+  local line = { way = "request", item = item, room = room, smallest = T.smallest(room) }
   for name, value in pairs(more or {}) do line[name] = value end
   return line
 end

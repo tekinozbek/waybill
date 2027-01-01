@@ -28,7 +28,7 @@ return function(test)
     hook("set", stop, { networks = { [track.network] = true } })
     return stop
   end
-  local function ask(track, room, smallest) T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = room, smallest = smallest } }) end
+  local function ask(track, room, smallest) T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = room, smallest = smallest or T.smallest(room) } }) end
   local function iron(amount, room)
     local track = next_track()
     track.top_chest.insert({ name = "iron-plate", count = amount })
@@ -167,7 +167,7 @@ return function(test)
     track.half = halfway(track, "station", -40)
     track.half.trains_limit = 0
     join(put("steel-chest", track.x + 3.5, -40), track.half)
-    T.lines(track, "half", { { way = "request", item = "iron-plate", room = 1000 } })
+    T.lines(track, "half", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     return function()
       T.work(track)
       once("away", stage(track.train) == "unloading", function()

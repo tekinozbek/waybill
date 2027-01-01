@@ -24,7 +24,7 @@ return function(test)
     local track = T.track(index)
     track.top_chest.insert({ name = "iron-plate", count = 1000 })
     T.lines(track, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = room or 1000 } })
+    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = room or 1000, smallest = T.smallest(room or 1000) } })
     t[name] = track
     return track
   end
@@ -60,7 +60,7 @@ return function(test)
     broken.halfway = halfway(broken, "station", 21, true, "Broken")
     broken.box = put("steel-chest", broken.x - 3.5, 21)
     join(broken.halfway, broken.box)
-    T.lines(broken, "halfway", { { way = "request", item = "iron-plate", room = 1000 } })
+    T.lines(broken, "halfway", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     broken.halfway.trains_limit = 0
     -- 3. The way to a depot is cut. One train has no other depot, and the other one has.
     for index, name in pairs({ [2] = "cut", [3] = "other" }) do
@@ -76,7 +76,7 @@ return function(test)
     closed.fuel.trains_limit = 0
     -- 5. Something else is put on the train.
     local extra = iron(5, "extra")
-    T.lines(extra, "bottom", { { way = "request", item = "iron-plate", room = 1000 }, { way = "request", item = "copper-plate", room = 500 } })
+    T.lines(extra, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 }, { way = "request", item = "copper-plate", room = 500, smallest = 500 } })
     -- 6. The player changes what the train waits for.
     iron(6, "waits")
     -- 7. A little iron must not keep the copper away.
@@ -88,7 +88,7 @@ return function(test)
     small.top_chest.insert({ name = "copper-plate", count = 200 })
     small.bottom_chest.insert({ name = "copper-plate", count = 200 })
     T.lines(small, "top", { { way = "provide", item = "iron-plate" }, { way = "provide", item = "copper-plate" } })
-    T.lines(small, "bottom", { { way = "request", item = "iron-plate", room = 1000 }, { way = "request", item = "copper-plate", room = 400, smallest = 200 } })
+    T.lines(small, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 }, { way = "request", item = "copper-plate", room = 400, smallest = 200 } })
     -- 8. Two filters that both let in normal iron, but only one lets in rare iron.
     if script.active_mods.quality then
       local better = T.track(9)
@@ -105,7 +105,7 @@ return function(test)
         better.bottom_chest.insert(stack)
       end
       T.lines(better, "top", { { way = "provide", item = "iron-plate" }, { way = "provide", item = "iron-plate/rare" } })
-      T.lines(better, "bottom", { { way = "request", item = "iron-plate", room = 1000, full = true }, { way = "request", item = "iron-plate/rare", room = 1000, full = true } })
+      T.lines(better, "bottom", { { way = "request", item = "iron-plate", room = 1000 }, { way = "request", item = "iron-plate/rare", room = 1000 } })
     end
     -- 9. One of two wires is unplugged.
     local wires = T.track(10, true)

@@ -26,7 +26,7 @@ return function(test)
     return list
   end
   local function request(item, room, more)
-    local line = { way = "request", item = item, room = room }
+    local line = { way = "request", item = item, room = room, smallest = T.smallest(room) }
     for key, value in pairs(more or {}) do line[key] = value end
     return line
   end

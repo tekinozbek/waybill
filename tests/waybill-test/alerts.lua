@@ -20,7 +20,7 @@ return function(test)
     local new = T.track(index)
     new.top_chest.insert({ name = "iron-plate", count = 1000 })
     T.lines(new, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(new, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+    T.lines(new, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     t[name] = new
     return new
   end
@@ -30,7 +30,7 @@ return function(test)
     local chest = game.surfaces["trips"].create_entity({ name = "steel-chest", position = { stop.position.x + 1.5, stop.position.y }, force = "player" })
     chest.get_wire_connector(defines.wire_connector_id.circuit_red, true).connect_to(stop.get_wire_connector(defines.wire_connector_id.circuit_red, true))
     on.halfway, on.halfway_chest = stop, chest
-    T.lines(on, "halfway", { { way = "request", item = "iron-plate", room = room } })
+    T.lines(on, "halfway", { { way = "request", item = "iron-plate", room = room, smallest = T.smallest(room) } })
   end
   local function unload_there(on)
     if on.train.valid and on.train.station == on.halfway then
@@ -101,7 +101,7 @@ return function(test)
     once("full_parked", f.depot and f.train.station == f.depot, function() end)
     if later("full_parked", 4 * WAIT) then
       same("it stays at the depot with its cargo", { f.train.station == f.depot, away("full"), hook("call", "trains", "not_free", hook("record", f.train)) }, { true, true, "away" })
-      T.lines(f, "halfway", { { way = "request", item = "iron-plate", room = 1000 } })
+      T.lines(f, "halfway", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     end
     if f.halfway then
       unload_there(f)

@@ -149,7 +149,7 @@ return function(test)
     n.top_chest.insert({ name = "iron-plate", count = 1500, quality = "rare" })
     for _, wagon in pairs(n.train.cargo_wagons) do for i = 1, 40 do wagon.get_inventory(CARGO).set_filter(i, "iron-plate") end end
     T.lines(n, "top", { line("provide", "iron-plate/rare") })
-    T.lines(n, "bottom", { line("request", "iron-plate/rare", { room = 1000 }) })
+    T.lines(n, "bottom", { line("request", "iron-plate/rare", { room = 1000, smallest = 1000 }) })
     t.normal = n
   end
 

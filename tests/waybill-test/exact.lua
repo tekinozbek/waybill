@@ -15,7 +15,7 @@ return function(test)
     t[name] = track
     track.top_chest.insert({ name = "iron-plate", count = 1000 })
     T.lines(track, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     return track
   end
   local function twin(name, of, y, south)

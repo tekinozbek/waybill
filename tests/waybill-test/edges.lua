@@ -19,7 +19,7 @@ return function(test)
     local track = T.track(index)
     track.top_chest.insert({ name = "iron-plate", count = amount })
     T.lines(track, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = amount } })
+    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = amount, smallest = T.smallest(amount) } })
     return track
   end
   -- A combinator with these numbers, on this color of a stop.

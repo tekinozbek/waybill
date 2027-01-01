@@ -13,7 +13,7 @@ return function(test)
     t[name] = track
     track.top_chest.insert({ name = "iron-plate", count = 1000 })
     T.lines(track, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     return track
   end
   local function here(name) return t[name].bottom_chest.get_item_count("iron-plate") end
@@ -102,7 +102,7 @@ return function(test)
       local parked = t.parked
       parked.top_chest.insert({ name = "iron-plate", count = 1000 })
       T.lines(parked, "top", { { way = "provide", item = "iron-plate" } })
-      T.lines(parked, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+      T.lines(parked, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
       parked.train.manual_mode, t.depot.train.manual_mode = false, false
     end
     if tick == 1200 then
@@ -138,7 +138,7 @@ return function(test)
     if tick == 500 then
       t.beyond.train.manual_mode = false
       T.lines(t.beyond, "bottom", { { way = "provide", item = "iron-plate" } })
-      T.lines(t.beyond, "top", { { way = "request", item = "iron-plate", room = 1000 } })
+      T.lines(t.beyond, "top", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     end
     if tick == 1300 then same("a train past the provider gets no trip that it can't start", trip("beyond"), nil) end
 

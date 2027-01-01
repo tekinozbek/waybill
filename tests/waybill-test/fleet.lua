@@ -38,7 +38,7 @@ return function(test, part)
   local function iron(track, amount, room, more)
     track.top_chest.insert({ name = "iron-plate", count = amount })
     T.lines(track, "top", { { way = "provide", item = "iron-plate" } })
-    local line = { way = "request", item = "iron-plate", room = room }
+    local line = { way = "request", item = "iron-plate", room = room, smallest = T.smallest(room) }
     for key, value in pairs(more or {}) do line[key] = value end
     T.lines(track, "bottom", { line })
   end
@@ -383,7 +383,7 @@ return function(test, part)
         if on and on.stage == "bring" and not sent and track.train.front_stock.position.y > -25 then
           sent = tick
           -- Without this line, the stop could take the cargo only after a minute.
-          T.lines(track, "bottom", { { way = "request", item = "coal", room = 2000 } })
+          T.lines(track, "bottom", { { way = "request", item = "coal", room = 2000, smallest = 2000 } })
           T.lines(track, "top", { { way = "request", item = wanted and "iron-plate" or "stone", room = 8000 } })
           hook("call", "away", "send", track.train.id)
         end
@@ -430,7 +430,7 @@ return function(test, part)
   end
 
   local function line_of(way, room, more)
-    local line = { way = way, item = "iron-plate", room = room }
+    local line = { way = way, item = "iron-plate", room = room, smallest = way == "request" and T.smallest(room) or nil }
     for key, value in pairs(more or {}) do line[key] = value end
     return line
   end

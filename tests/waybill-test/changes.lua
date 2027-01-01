@@ -15,7 +15,7 @@ return function(test)
     local t = T.track(index)
     t.top_chest.insert({ name = "iron-plate", count = amount or 1000 })
     T.lines(t, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(t, "bottom", { { way = "request", item = "iron-plate", room = amount or 1000 } })
+    T.lines(t, "bottom", { { way = "request", item = "iron-plate", room = amount or 1000, smallest = T.smallest(amount or 1000) } })
     return t
   end
   local function other_stop(x, y, kind)
@@ -36,7 +36,7 @@ return function(test)
     t.one_way = T.track(7, true)
     t.one_way.top_chest.insert({ name = "iron-plate", count = 1000 })
     T.lines(t.one_way, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(t.one_way, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+    T.lines(t.one_way, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     local cars = {}
     for i, name in ipairs({ "locomotive", "cargo-wagon" }) do
       cars[i] = assert(surface().create_entity({ name = name, position = { t.one_way.x, -7 + i * 7 }, direction = defines.direction.north, force = "player" }))
@@ -78,7 +78,7 @@ return function(test)
       storage.first = T.track(7, true)
       storage.first.top_chest.insert({ name = "iron-plate", count = 1000 })
       T.lines(storage.first, "top", { { way = "provide", item = "iron-plate" } })
-      T.lines(storage.first, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+      T.lines(storage.first, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
       return
     elseif tick == 100 then
       same("a map without trains", say(storage.first.bottom), "waiting waybill.no-trains-yet")

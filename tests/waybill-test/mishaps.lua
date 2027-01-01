@@ -29,7 +29,7 @@ return function(test)
     local track = T.track(index)
     track.top_chest.insert({ name = "iron-plate", count = amount or 1000 })
     T.lines(track, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+    T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     t[name] = track
     return track
   end
@@ -100,7 +100,7 @@ return function(test)
       -- It has only one locomotive left, so it can only go north.
       track.halfway = T.halfway(track, "station", -20)
       join(put("steel-chest", track.x + 3.5, -20), track.halfway, RED)
-      T.lines(track, "halfway", { { way = "request", item = "iron-plate", room = 1000 } })
+      T.lines(track, "halfway", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     end)
     once("wagon done", seen.wagon and trip("wagon") and trip("wagon").to == t.wagon.halfway and trip("wagon").stage == "unloading")
     -- Another station of the player's own, on the way.
@@ -221,7 +221,7 @@ return function(test)
       hook("lose_quality", t.gone.train)
       same("what the wagons take is looked at again", hook("record", t.gone.train).facts, nil)
       T.lines(t.gone, "top", { { way = "provide", item = "iron-plate" } })
-      T.lines(t.gone, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+      T.lines(t.gone, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     end
     once("gone", trip("gone"))
 

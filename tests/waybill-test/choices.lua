@@ -99,7 +99,7 @@ return function(test)
     end
     g.top_chest.insert({ name = "iron-plate", count = 1000 })
     T.lines(g, "top", { line("provide", "iron-plate") })
-    T.lines(g, "bottom", { line("request", "iron-plate", { room = 1000 }) })
+    T.lines(g, "bottom", { line("request", "iron-plate", { room = 1000, smallest = 1000 }) })
     t.gap = g
     -- Two stops with their own iron and the same coal, and two with the same iron.
     for index, name in pairs({ [10] = "coal1", [11] = "coal2", [12] = "iron1", [13] = "iron2" }) do
@@ -108,8 +108,8 @@ return function(test)
       track.top_chest.insert({ name = "iron-plate", count = 1000 })
       T.lines(track, "top", { line("provide", "iron-plate") })
       T.lines(track, "bottom", name:find("coal") and {
-        line("request", "iron-plate", { room = 1000, stock = { red = true } }), line("request", "coal", { room = 1000, stock = { green = true } }),
-      } or { line("request", "iron-plate", { room = 1000 }) })
+        line("request", "iron-plate", { room = 1000, smallest = 1000, stock = { red = true } }), line("request", "coal", { room = 1000, smallest = 1000, stock = { green = true } }),
+      } or { line("request", "iron-plate", { room = 1000, smallest = 1000 }) })
       t[name] = track
     end
     join(put("steel-chest", t.coal1.bottom.position.x + 0.5, 66), t.coal1.bottom, GREEN)
@@ -121,21 +121,21 @@ return function(test)
     m.top_chest.insert({ name = "coal", count = 1500 })
     local math_text = "1000 + (s - 100) / (s - 100)"
     T.lines(m, "top", { { way = "provide", whole = true, hold = 1001, typed = { hold = math_text } } })
-    T.lines(m, "bottom", { line("request", "iron-plate", { room = 1000 }), { way = "request", whole = true, smallest = 50, typed = { smallest = "s / (s - 100)" } } })
+    T.lines(m, "bottom", { line("request", "iron-plate", { room = 1000, smallest = 1000 }), { way = "request", whole = true, smallest = 50, typed = { smallest = "s / (s - 100)" } } })
     want(m.bottom, { coal = 10, ["copper-plate"] = 10 })
     t.math = m
     -- A provider by wire that is empty before the train has loaded all.
     local e = T.track(15)
     e.top_chest.insert({ name = "iron-plate", count = 1000 })
     T.lines(e, "top", { { way = "provide", whole = true } })
-    T.lines(e, "bottom", { line("request", "iron-plate", { room = 1000 }) })
+    T.lines(e, "bottom", { line("request", "iron-plate", { room = 1000, smallest = 1000 }) })
     t.empty = e
     -- A provider that has its turn first, and asks for the same item before the requester has its turn.
     local c = T.track(16)
     c.top_chest.insert({ name = "iron-plate", count = 1000 })
     c.bottom_chest.insert({ name = "iron-plate", count = 1000 })
     T.lines(c, "top", { { way = "provide", whole = true }, { way = "request", whole = true } })
-    T.lines(c, "bottom", { line("request", "iron-plate", { room = 1000 }) })
+    T.lines(c, "bottom", { line("request", "iron-plate", { room = 1000, smallest = 1000 }) })
     c.asks = want(c.top, { coal = 1 })
     c.top.train_stop_priority, c.bottom.train_stop_priority = 90, 10
     t.change = c

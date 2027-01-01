@@ -77,7 +77,7 @@ return function(test)
     stay.hold_unloading = true
     stay.top_chest.insert({ name = "iron-plate", count = 4000 })
     T.lines(stay, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(stay, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+    T.lines(stay, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     stay.depot = T.halfway(stay, "depot", 10)
     stay.depot.trains_limit = 0
     wire_all(stay.bottom, stay.x - 3.5)
@@ -98,7 +98,7 @@ return function(test)
     t.chest = chest
     chest.top_chest.insert({ name = "iron-plate", count = 1000 })
     T.lines(chest, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(chest, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+    T.lines(chest, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
     hook("points", chest.top)
     local point = hook("stop", chest.top).points[2].entity
     chest.box = put("requester-chest", chest.x + 3.5, point.position.y)
@@ -176,7 +176,7 @@ return function(test)
 
     local depot = t.depot
     once("depot", depot.train.station == depot.stop, function()
-      T.lines(depot, "bottom", { { way = "request", item = "iron-plate", room = 1000 } })
+      T.lines(depot, "bottom", { { way = "request", item = "iron-plate", room = 1000, smallest = 1000 } })
       T.fuel(depot.train, 60)
     end)
     if seen.depot and tick < seen.depot + 1000 and tick % 100 == 0 then for _, mover in pairs(depot.train.locomotives.front_movers) do mover.insert({ name = "coal", count = 1 }) end end
