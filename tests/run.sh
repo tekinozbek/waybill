@@ -46,7 +46,7 @@ prepare() { # name of the run
 read-data=__PATH__executable__/../../data
 write-data=$(win "$dir/data")
 INI
-  (cd "$repo" && cp -r changelog.txt control.lua data.lua info.json locale migrations scripts settings.lua "$dir/mods/waybill/")
+  (cd "$repo" && cp -r changelog.txt control.lua data.lua graphics info.json locale migrations scripts settings.lua "$dir/mods/waybill/")
   sed -i 's/"title": "Waybill (unstable)"/"title": "Waybill (unstable) (experimental)"/' "$dir/mods/waybill/info.json"
   sed -i '/^\[mod-name\]/,/^\[mod-desc/s/^waybill=Waybill (unstable)$/waybill=Waybill (unstable) (experimental)/' "$dir/mods/waybill/locale/en/locale.cfg"
   # No script can click in a window, so the test copy lets the harness reach the mod's own handlers.

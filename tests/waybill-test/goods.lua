@@ -39,7 +39,60 @@ return function(test)
     return track
   end
 
+  -- One track where all trains stand at the same places. Inserters are on one side of it and pumps on the other.
+  local function any_track(index)
+    local a = T.track(index, true)
+    for name, side in pairs({ top = 1, bottom = -1 }) do
+      local stop = a[name]
+      local x, y = a.x + 2 * side, stop.position.y
+      hook("set", stop, { size = "L**L" })
+      put("electric-energy-interface", x + 7 * side, y + 14 * side)
+      for _, d in pairs({ 6, 20 }) do put("substation", x + 4 * side, y + d * side) end
+      for _, d in pairs({ 10, 17 }) do
+        put("pump", x, y + d * side, defines.direction.west)
+        if name == "top" then
+          put("infinity-pipe", x + 1.5, y + d).set_infinity_pipe_filter({ name = "water", percentage = 1 })
+        else
+          a.drains = a.drains or {}
+          a.drains[#a.drains + 1] = put("storage-tank", x - 2.5, y - d - 1)
+        end
+        for near = -2, 2 do
+          put("fast-inserter", a.x - 1.5 * side, y + d * side + near, defines.direction.west)
+          local chest = put("steel-chest", a.x - 2.5 * side, y + d * side + near)
+          if name == "top" then chest.insert({ name = "iron-plate", count = 1000 }) end
+        end
+      end
+    end
+    -- Oil at the same wagons. The wire points say which pump works.
+    hook("points", a.top)
+    for i, d in ipairs({ 10, 17 }) do
+      local x, y, point = a.x + 2, a.top.position.y + d, hook("stop", a.top).points[i + 1].entity
+      put("infinity-pipe", x + 1.5, y - 2).set_infinity_pipe_filter({ name = "crude-oil", percentage = 1 })
+      for fluid, pump in pairs({ water = game.surfaces["trips"].find_entity("pump", { x, y }), ["crude-oil"] = put("pump", x, y - 2, defines.direction.west) }) do
+        point.get_wire_connector(RED, true).connect_to(pump.get_wire_connector(RED, true))
+        local control = pump.get_or_create_control_behavior()
+        control.circuit_enable_disable = true
+        control.circuit_condition = { first_signal = { type = "fluid", name = fluid }, comparator = ">", constant = 0 }
+      end
+    end
+    local has = says(a.top, 300000).get_or_create_control_behavior().get_section(1)
+    has.set_slot(2, { value = { type = "item", name = "iron-plate", quality = "normal" }, min = 10000 })
+    T.lines(a, "top", { line("provide", WATER), line("provide", "iron-plate") })
+    return a
+  end
+  -- Another train on the same track, with these wagons. What it should get is the only thing that the other stop wants.
+  local function next_train(track, wagons, item)
+    if track.train then for _, car in pairs(track.train.carriages) do car.destroy() end end
+    track.train = T.train(track.x, 0, wagons[1], wagons[2])
+    T.fuel(track.train, 50)
+    T.join(track)
+    T.lines(track, "bottom", { line("request", item, { room = item == WATER and 100000 or 100, smallest = item ~= WATER and 100 or nil }) })
+  end
+
   local function build()
+    t.any = any_track(6)
+    next_train(t.any, { "cargo-wagon", "fluid-wagon" }, "iron-plate")
+
     local f = fluid_track(0)
     for name, side in pairs({ top = 1, bottom = -1 }) do
       local stop = f[name]
@@ -103,8 +156,10 @@ return function(test)
   return function(tick)
     if tick == 1 then T.build_ground() return build() end
     local f = t.fluid
-    for _, tank in pairs(f.drains) do tank.clear_fluid_inside() end
+    for _, track in pairs({ f, t.any }) do for _, tank in pairs(track.drains) do tank.clear_fluid_inside() end end
     if tick == 2 * WAIT then
+      same("a train with both kinds of wagons doesn't fit", { say(t.any.bottom), trip("any") }, { "waiting waybill.no-fit" })
+      next_train(t.any, { "cargo-wagon", "cargo-wagon" }, "iron-plate")
       same("less than a train brings", { say(f.bottom), hook("status", f.bottom, 1).text[2] }, { "waiting waybill.fluid-too-little", "60,000" })
       T.lines(f, "bottom", { line("request", WATER, { room = 100500 }) })
       same("a wagon for items doesn't fit a fluid", say(t.cargo.bottom), "waiting waybill.no-fit")
@@ -133,6 +188,18 @@ return function(test)
     once("done", seen.bring and not trip("fluid"), function()
       same("and emptied it", { f.train.get_fluid_count("water"), f.train.manual_mode }, { 0, false })
     end)
+    once("items", tick > 2 * WAIT and trip("any") and trip("any").stage == "bring", function()
+      local train = t.any.train
+      same("a train for items comes, and the pumps do nothing", { train.get_item_count("iron-plate") >= 100, train.get_fluid_count("water") }, { true, 0 })
+    end)
+    once("items done", seen.items and not trip("any"), function()
+      same("the inserters emptied it", t.any.train.get_item_count("iron-plate"), 0)
+      next_train(t.any, { "fluid-wagon", "fluid-wagon" }, WATER)
+    end)
+    once("water", seen["items done"] and trip("any") and trip("any").stage == "bring", function()
+      same("then a train for a fluid comes to the same stops", { t.any.train.get_fluid_count("water"), t.any.train.get_fluid_count("crude-oil"), t.any.train.get_item_count("iron-plate") }, { 100000, 0, 0 })
+    end)
+    once("water done", seen.water and not trip("any"), function() same("the pumps emptied it", t.any.train.get_fluid_count("water"), 0) end)
     if quality then
       T.work(t.rare)
       once("rare", tick > 2 * WAIT and not trip("rare"), function()
@@ -142,8 +209,13 @@ return function(test)
       end)
     end
     if tick == 7990 then
-      for _, name in pairs({ "sent", "bring", "done", quality and "rare" or nil }) do same("step " .. name .. " was reached", seen[name] ~= nil, true) end
+      for _, name in pairs({ "sent", "bring", "done", "items", "items done", "water", "water done", quality and "rare" or nil }) do same("step " .. name .. " was reached", seen[name] ~= nil, true) end
       same("a fluid is a full load, also when a cargo wagon is empty", hook("call", "trains", "is_full", { { any = 40, only = {} } }, { { item = "fluid/water", amount = 1 } }), true)
+      local function fits(size, stop) return hook("call", "trains", "fits", { front = true, size = size }, { kind = "station", size = stop }) end
+      local function both(size, stop) return hook("call", "trains", "fits", { front = true, back = true, size = size }, { kind = "station", size = stop }) end
+      same("any wagon, but all of the same kind", { fits("LLCCC", "LL***"), fits("LLFF", "LL***"), fits("LLCF", "LL***"), fits("LLL", "L**"), fits("LACC", "L***"), fits("L?CC", "L***") }, { true, true, false, true, false, false })
+      same("the other places don't count", { fits("LCFF", "LC**"), fits("LCFC", "LC**"), fits("LFFF", "LC**") }, { true, false, false })
+      same("with locomotives at both ends", { both("LCCL", "L**L"), both("LCCL", "L**C"), both("LFFL", "LF*L"), both("LFCL", "LF*L") }, { true, true, true, false })
       test.finish("goods")
     end
   end

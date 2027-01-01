@@ -115,7 +115,7 @@ end
 -- already. So if a load has a smallest size, this only counts as much as the inserters at all wagons can hold.
 local MOST_IN_HANDS = 400 -- for each wagon
 local function is_in_hands(stop, item, space, smallest)
-  if smallest and space > MOST_IN_HANDS * select(2, stop.size:gsub("C", "")) then return false end
+  if smallest and space > MOST_IN_HANDS * select(2, stop.size:gsub("[C*]", "")) then return false end
   return space <= trips.in_hands(stop, item)
 end
 

@@ -248,11 +248,19 @@ function trains.changed(id)
   if record then record.free, record.no_way = nil, nil end
 end
 
+-- A place with a * takes cargo and fluid wagons, but all wagons on such places must be the same. Or else a train for items
+-- could get a fluid too, because a pump fills any wagon that it reaches.
 local function stands(size, stop_size)
   if #size > #stop_size then return false end
+  local any
   for i = 1, #size do
-    local letter = size:sub(i, i)
-    if letter ~= "L" and letter ~= stop_size:sub(i, i) then return false end
+    local letter, place = size:sub(i, i), stop_size:sub(i, i)
+    if place == "*" and (letter == "C" or letter == "F") then
+      if any and letter ~= any then return false end
+      any = letter
+    elseif letter ~= "L" and letter ~= place then
+      return false
+    end
   end
   return true
 end
@@ -267,7 +275,7 @@ end
 -- How many cars a stop has places for. A depot has only this number.
 function trains.stop_length(stop) return stop.kind == "depot" and stop.length or #stop.size end
 
--- At a station, every wagon has to stand on a place of its own type. A train with locomotives both ways may arrive with
+-- At a station, every wagon has to stand on a place of its own type or a *. A train with locomotives both ways may arrive with
 -- either end first. At a depot, only the length counts.
 function trains.fits(facts, stop)
   if not (facts.front or facts.back) then return false end

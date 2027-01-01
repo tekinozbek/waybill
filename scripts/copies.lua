@@ -80,7 +80,7 @@ function copies.unpack(entity, data, alone)
   -- In test packages, a buffer was a station with a checkbox.
   stops.set_kind(entity, data.kind == "station" and data.buffer == true and "buffer" or data.kind)
   local stop, force = stops.get(entity), entity.force
-  if type(data.size) == "string" and data.size:find("^[LCF]+$") and #data.size <= stops.MAX_SIZE then stop.size = data.size end
+  if type(data.size) == "string" and data.size:find("^[LCF*]+$") and #data.size <= stops.MAX_SIZE then stop.size = data.size end
   local length = tonumber(data.length)
   stop.length = length and length % 1 == 0 and length >= 1 and length <= stops.MAX_SIZE and length or #stop.size
   local before = {}

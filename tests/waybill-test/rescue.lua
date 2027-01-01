@@ -234,6 +234,7 @@ return function(test)
       if i == 1 then
         T.lines(track, "bottom", { { way = "request", item = "artillery-shell", room = 10, smallest = 1 } })
       else
+        hook("set", track.bottom, { size = "L**L" }) -- cargo wagons can stand there too
         local asks = put("constant-combinator", track.x - 4, 50)
         join(asks, track.bottom, GREEN)
         asks.get_or_create_control_behavior().get_section(1).set_slot(1, { value = { type = "item", name = "artillery-shell", quality = "normal" }, min = 10 })

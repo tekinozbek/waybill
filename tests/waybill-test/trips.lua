@@ -32,10 +32,10 @@ local function chest_at(stop)
   return chest
 end
 
-function T.train(x, y, wagon)
+function T.train(x, y, wagon, second)
   local cars = {}
   wagon = wagon or "cargo-wagon"
-  local names = { "locomotive", wagon, wagon, "locomotive" }
+  local names = { "locomotive", wagon, second or wagon, "locomotive" }
   for i, name in ipairs(names) do
     cars[i] = put(name, x, y - 10.5 + (i - 1) * 7, i == 4 and defines.direction.south or defines.direction.north)
     if name == "locomotive" then cars[i].insert({ name = "rocket-fuel", count = 20 }) end

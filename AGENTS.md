@@ -47,6 +47,8 @@ These were decided with the owner. Don't change them without asking.
 - A wire point with a wire is never removed because a setting changed.
 - A fluid always fills all fluid wagons of a train, because a pump doesn't stop before a wagon is full. A train
   carries one fluid at most.
+- A * place takes a cargo or a fluid wagon, but all wagons of a train on such places must be the same kind. Or else a
+  pump could fill a train that came for items. Artillery wagons stay out: such trains get no trips.
 - Wagons can always be mixed. There is no setting for it.
 - A train that can't load or unload waits, and never gives up. The player gets an alert after 30 seconds,
   and no other train goes to that stop until the train moves on. The player can send it away.
@@ -103,7 +105,7 @@ These were decided with the owner. Don't change them without asking.
 - `scripts/history.lua`: remembers the last 1,000 events, for bug reports.
 - `scripts/debug_file.lua`: the command `/waybill-debug`, which writes all that Waybill knows to a file.
 - `settings.lua`: the map setting for the longest wait.
-- `data.lua`: the look of the two tabs, and the wire point.
+- `data.lua`: the look of the two tabs, the picture of a `*` place, and the wire point.
 - `scripts/panel.lua`: the window for a train stop, and the tabs on the game's window.
 - `scripts/parts.lua`: headers, tabs and texts that the windows share.
 - `scripts/train_panel.lua`: the panel next to the train window.

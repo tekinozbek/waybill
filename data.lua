@@ -28,6 +28,9 @@ styles.waybill_tab = {
   left_click_sound = tab.left_click_sound,
 }
 
+-- A place for any cargo or fluid wagon. The game has no picture of a *.
+data:extend({ { type = "sprite", name = "waybill-any-wagon", filename = "__waybill__/graphics/any-wagon.png", size = 64, flags = { "gui-icon" } } })
+
 -- A wire point: a connector in the middle of the track that says on its wires what is above it, see scripts/points.lua.
 -- It looks like the ones that the game puts on its machines. The game would draw its picture above the wagon, so the
 -- entity has none, and the mod draws one below. The game draws the wires, always above the trains.

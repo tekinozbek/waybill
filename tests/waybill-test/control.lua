@@ -87,6 +87,7 @@ local function save_run(tick)
     same("the other stop is kept", hook("stop", storage.b).kind, "depot")
     same("size as text", hook("call", "stops", "size_text", "LCCCCL"), "1L 4C 1L")
     same("size as text, two engines", hook("call", "stops", "size_text", "LLCCCCF"), "2L 4C 1F")
+    same("size as text, any wagon", hook("call", "stops", "size_text", "LL******"), "2L 6*")
 
     local force = storage.a.force
     same("a name is used once", hook("call", "networks", "make", force, " Main ").id, 1)
@@ -1150,9 +1151,14 @@ local function panel_run(tick)
   same("a new stop is built for 1L 2C", settings_of().size, "LCC")
   click("add-place")
   same("a new place is a wagon", settings_of().size, "LCCC")
-  click("place", nil, 4)
-  click("place", nil, 4)
-  same("a place changes with each click", settings_of().size, "LCCL")
+  local turns = {}
+  local pictures = {}
+  for i = 1, 3 do
+    click("place", nil, 4)
+    turns[i], pictures[i] = settings_of().size, find("place", nil, 4).sprite
+  end
+  same("a place changes with each click", turns, { "LCCF", "LCC*", "LCCL" })
+  same("each has its picture", { pictures, helpers.is_valid_sprite_path(pictures[2]) }, { { "item/fluid-wagon", "waybill-any-wagon", "item/locomotive" }, true })
   local function right_click(index) send("on_gui_click", find("place", nil, index), defines.mouse_button_type.right) end
   right_click(1)
   same("a right click removes a place", settings_of().size, "CCL")

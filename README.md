@@ -181,6 +181,12 @@ A station also takes shorter trains, if their wagons line up with its
 **Configuration**. For example, a stop for 1L 4C also takes a 1L 2C train.
 If a train has locomotives at both ends, its wagons have to line up both ways.
 
+A place with a `*` takes any cargo or fluid wagon. With inserters on one side of the track and
+pumps on the other, a station for `2L 6*` takes both 2L 6C and 2L 6F trains. All wagons of a
+train on these places must be the same kind, so a 2L 3C 3F train doesn't come. If you want that
+train, set 2L 3C 3F. If a station provides several fluids, connect each pump to the wire point of its
+wagon and turn it on only when its own fluid is above 0.
+
 ### Depots
 
 Idle trains wait at a depot. Each depot stop holds one train of any kind, up to its
@@ -219,7 +225,8 @@ cleanup stop, such a train gets no trips until you unload it. A train that is lo
 to a fuel stop first. If none is free, it goes to a cleanup stop or a depot.
 
 Put inserters and chests there that can take anything. For fluids, build a cleanup stop
-with fluid wagons in its **Configuration**, and put pumps and tanks there. The train leaves
+with fluid wagons in its **Configuration**, and put pumps and tanks there. With `*` places, one
+cleanup stop can take both. The train leaves
 when it's empty. If nothing moves for 30 seconds, you get an alert.
 
 If you load a train by hand, switch it to manual mode first. Otherwise it may go to a

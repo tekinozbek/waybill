@@ -2,7 +2,8 @@
 -- settings before, they wait in storage.unused.
 --   kind:  "station", "buffer", "depot", "fuel" or "cleanup", see kinds.lua. A buffer is a station that stores items for
 --     others. It may request and provide the same item, it chooses its trains last, and no other buffer sends anything to it.
---   size:  the train it is built for, counted from the stop: L locomotive, C cargo wagon, F fluid wagon
+--   size:  the train it is built for, counted from the stop: L locomotive, C cargo wagon, F fluid wagon,
+--          * any of these wagons, see trains.fits
 --   length: how many cars the longest train for a depot can have
 --   networks: the ids of its networks, see networks.lua
 --   lines: what a station or buffer requests and provides, in order. Each line has:
@@ -27,7 +28,7 @@ local history = require("scripts.history")
 local stops = {}
 
 stops.MAX_SIZE = 30
-local NEXT_PLACE = { L = "C", C = "F", F = "L" }
+local NEXT_PLACE = { L = "C", C = "F", F = "*", ["*"] = "L" }
 
 function stops.init()
   storage.stops = storage.stops or {}
@@ -95,7 +96,7 @@ function stops.remove_line(stop, id)
   wires.check(stop)
 end
 
--- The next kind of place: locomotive, cargo wagon, fluid wagon, and around again.
+-- The next kind of place: locomotive, cargo wagon, fluid wagon, any wagon, and around again.
 function stops.turn_place(stop, index)
   local place = stop.size:sub(index, index)
   if place ~= "" then stop.size = stop.size:sub(1, index - 1) .. NEXT_PLACE[place] .. stop.size:sub(index + 1) end
@@ -103,7 +104,7 @@ end
 
 -- A new place is a wagon like the last one.
 function stops.add_place(stop)
-  if #stop.size < stops.MAX_SIZE then stop.size = stop.size .. (stop.size:sub(-1) == "F" and "F" or "C") end
+  if #stop.size < stops.MAX_SIZE then stop.size = stop.size .. (stop.size:match("[F*]$") or "C") end
 end
 
 -- One place always stays.
@@ -111,12 +112,12 @@ function stops.remove_place(stop, index)
   if #stop.size > 1 then stop.size = stop.size:sub(1, index - 1) .. stop.size:sub(index + 1) end
 end
 
--- "LCCCCL" is "1L 4C 1L"
+-- "LCCCCL" is "1L 4C 1L", and "L**" is "1L 2*"
 function stops.size_text(size)
   local parts, i = {}, 1
   while i <= #size do
     local place = size:sub(i, i)
-    local last = size:match("^" .. place .. "+()", i)
+    local last = size:match("^[" .. place .. "]+()", i)
     parts[#parts + 1] = (last - i) .. place
     i = last
   end

@@ -142,6 +142,8 @@ return function(test)
       same("nonsense is refused", { try("x"), try({}), try({ kind = "castle" }), settings(odd) }, { false, false, false })
       same("or left out", try({ kind = "station", size = "LXL", networks = { 5, "", "Good" }, lines = { 7, { way = "steal", item = "no-such-item", typed = { room = {} }, stock = "red", networks = 3 } } }), true)
       same("so the stop still works", settings(odd), { "station", "LCC", "Good", { { "request", false, "", "", 0, 0, { "waybill.all-networks" }, "" } }, 3 })
+      try({ kind = "station", size = "L*C*" })
+      same("any wagon is a place too", hook("stop", odd).size, "L*C*")
       odd.destroy()
       local odd_one = put("train-stop", 40, 120, NORTH)
 

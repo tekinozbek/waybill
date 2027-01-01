@@ -36,7 +36,7 @@ local WIRES_ELSE = 188
 local TABS = 32
 local LEFT = 424 -- the left side, as in the game's window
 local WIDTH = 540 -- for text on the right side, also on a small screen
-local PLACES = { L = "item/locomotive", C = "item/cargo-wagon", F = "item/fluid-wagon" }
+local PLACES = { L = "item/locomotive", C = "item/cargo-wagon", F = "item/fluid-wagon", ["*"] = "waybill-any-wagon" }
 -- The choices of the first box of a line.
 local WAYS = {
   { way = "request", text = { "waybill.requests" } },
