@@ -68,6 +68,31 @@ return function(test)
     end
   end
 
+  -- A train is sent to another stop with the same name, while the stop that it brings its load to has no rail.
+  cases[#cases + 1] = function()
+    local track = iron(1000, 1000)
+    local twin = put("train-stop", track.x + 2, -30, NORTH)
+    twin.backer_name, twin.train_stop_priority = track.top.backer_name, 200
+    local rail
+    return function(tick)
+      T.work(track)
+      once("lost", tick > 70 and trip(track.train), function()
+        rail = track.bottom.connected_rail.position
+        track.bottom.connected_rail.destroy()
+        track.train.get_schedule().go_to_station(2)
+        track.train.recalculate_path(true)
+      end)
+      once("lost there", track.train.station == twin)
+      if later("lost there", 300) then
+        same("a lost train keeps its trip while the next stop has no rail", { stage(track.train), track.bottom.connected_rail == nil }, { "pick-up", true })
+        put("straight-rail", rail.x, rail.y, NORTH)
+      end
+      if tick == 6000 then
+        same("with the rail back, its load arrives", { seen["lost there"] ~= nil, trip(track.train), track.bottom_chest.get_item_count("iron-plate") }, { true, nil, 1000 })
+      end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then

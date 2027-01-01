@@ -116,9 +116,10 @@ local function add_stops(train, trip, index, going, load)
   trains.add_stop(train, trip.to, { { type = "empty" } }, index, going and not load)
 end
 
--- A stop was renamed, or has another rail than before. Without a rail, there is nothing to put in the schedule.
-local function needs_repair(trip, load)
-  local changed = false
+-- If a stop was renamed or has another rail than before, or the train is lost. Without a rail at each stop that is still
+-- to come, there is nothing to put in the schedule.
+local function needs_repair(trip, load, lost)
+  local changed = lost
   for _, way in pairs(load and { "from", "to" } or { "to" }) do
     local rail, old = trip[way].connected_rail, trip[way .. "_rail"]
     if not rail then return false end
@@ -230,7 +231,7 @@ function trips.follow(id)
     -- It may be at another stop with the same name, if the player sent it there.
     local lost = train.station and train.station ~= target and now == (left.load and "load" or "unload")
     lost = lost or (now and trains.is_astray(train, target))
-    if needs_repair(trip, left.load) or (lost and target.connected_rail) then
+    if needs_repair(trip, left.load, lost) then
       repair(train, trip, left.load)
     else
       trip.busy = true
