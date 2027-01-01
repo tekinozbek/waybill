@@ -116,7 +116,7 @@ return function(test)
     local stay = t.stay
     once("unloading", trip(stay.train) and trip(stay.train).stage == "unloading")
     if later("unloading", 40) then
-      same("while a train unloads, the points say what is in it", { says(stay.bottom, 1), says(stay.bottom, 3) }, { "signal-L=1", "iron-plate=1000 signal-C=1" })
+      same("while a train unloads, the points say what is in it", { says(stay.bottom, 1), says(stay.bottom, 3) }, { "signal-L=1", "iron-plate=-1000 signal-C=1" })
       stay.hold_unloading = nil
     end
     once("stay", seen.unloading and not trip(stay.train))
@@ -182,7 +182,7 @@ return function(test)
     if seen.depot and tick < seen.depot + 1000 and tick % 100 == 0 then for _, mover in pairs(depot.train.locomotives.front_movers) do mover.insert({ name = "coal", count = 1 }) end end
     if later("depot", 990) then
       same("no trip while it gets fuel", { trip(depot.train), hook("call", "trains", "not_free", record(depot.train)), says(depot.stop, 2) }, { nil, "settling", "signal-C=1" })
-      same("the point says how much", says(depot.stop, 1), "coal=" .. depot.train.carriages[1].burner.inventory.get_item_count("coal") .. " signal-L=1")
+      same("the point says how much", says(depot.stop, 1), "coal=-" .. depot.train.carriages[1].burner.inventory.get_item_count("coal") .. " signal-L=1")
     end
     once("depot trip", trip(depot.train), function() same("5 seconds after that, it goes", { tick >= seen.depot + 1200, tick <= seen.depot + 1500 }, { true, true }) end)
 

@@ -19,7 +19,9 @@ These were decided with the owner. Don't change them without asking.
   game draws its wires, and they run above the train. It belongs to the stop, not to the wagon.
 - A wire point sends the kind of car as a virtual signal (L, C or F), so nothing takes it for an item. With that, it
   sends what its own wagon still needs while a train loads, and what is in the car while a train unloads and at depots,
-  fuel stops and cleanup stops. It never sends both, because they would add up. Without a train it sends nothing. It never sends a
+  fuel stops and cleanup stops. What a car wants is above zero and what it has is below zero, at every
+  kind of stop. So inserters with filters and requester chests only load, and "Anything < 0" means that a train unloads.
+  It never sends both, because they would add up. Without a train it sends nothing. It never sends a
   hand size or anything else that controls the loading.
 - A depot has only a length. A train there gets no trip until nothing went in or out for 5 seconds.
 - At a fuel stop, every locomotive needs a locomotive place. Wagons can stand anywhere.

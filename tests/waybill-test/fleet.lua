@@ -346,7 +346,7 @@ return function(test, stores)
       if seen.at and tick == seen.at + 200 then
         local says = {}
         for _, signal in pairs(track.pole.get_signals(RED) or {}) do says[signal.signal.name] = signal.count end
-        same("its wire points say what is in the wagons", says, { ["signal-L"] = 2, ["signal-C"] = 2, wood = 1000 })
+        same("its wire points say what is in the wagons", says, { ["signal-L"] = 2, ["signal-C"] = 2, wood = -1000 })
       end
       if seen.at and tick == seen.at + 1900 then
         same("an alert if nothing moves there", { now and now.late, hook("call", "errands", "describe", track.train.id)[1] }, { true, "waybill.cleanup-alert" })

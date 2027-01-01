@@ -131,6 +131,48 @@ return function(test)
     t.gone = T.track(6, true)
     T.lines(t.gone, "top", { { way = "provide", item = "iron-plate" } })
     check(t.gone.top)
+    -- A buffer with one stop: its inserters load and unload trains at the same place. The wire points say which of them work.
+    local b = T.track(14)
+    b.top_chest.insert({ name = "iron-plate", count = 600 })
+    hook("set", b.bottom, { buffer = true })
+    T.lines(b, "top", { { way = "provide", item = "iron-plate" } })
+    T.lines(b, "bottom", { { way = "request", item = "iron-plate", room = 600 }, { way = "provide", item = "iron-plate" } })
+    b.halfway = T.halfway(b, "station", -5)
+    b.halfway.backer_name = "Buffer out"
+    local goal = put("steel-chest", b.halfway.position.x + 1.5, b.halfway.position.y)
+    join(goal, b.halfway, RED)
+    check(b.bottom)
+    put("electric-energy-interface", b.x - 8, 46)
+    put("substation", b.x - 5, 46)
+    b.chests, b.unloads, b.loads = {}, {}, {}
+    local last = put("small-electric-pole", b.x - 3.5, b.bottom.position.y - 5)
+    join(last, b.bottom, RED)
+    for _, place in pairs({ 2, 3 }) do
+      local point = points(b.bottom)[place]
+      local y = math.floor(point.position.y) - 1 + 0.5
+      local into, out = put("steel-chest", b.x - 2.5, y), put("steel-chest", b.x - 2.5, y + 2)
+      put("bulk-inserter", b.x - 2.5, y + 1, defines.direction.north)
+      for _, chest in pairs({ into, out }) do
+        join(chest, last, RED)
+        last = chest
+        b.chests[#b.chests + 1] = chest
+      end
+      local unload, load = put("bulk-inserter", b.x - 1.5, y, defines.direction.east), put("bulk-inserter", b.x - 1.5, y + 2, defines.direction.west)
+      join(point, unload, GREEN)
+      join(point, load, GREEN)
+      local behavior = unload.get_or_create_control_behavior()
+      behavior.circuit_enable_disable = true
+      behavior.circuit_condition = { first_signal = { type = "virtual", name = "signal-anything" }, comparator = "<", constant = 0 }
+      load.get_or_create_control_behavior().circuit_set_filters = true
+      b.unloads[#b.unloads + 1], b.loads[#b.loads + 1] = unload, load
+    end
+    -- A requester chest on the wire of the place where the next load goes, which is only in the first wagon.
+    b.box = put("requester-chest", b.x + 3.5, points(b.bottom)[3].position.y)
+    join(points(b.bottom)[3], b.box, GREEN)
+    local control = b.box.get_or_create_control_behavior()
+    control.read_contents, control.set_requests = false, true
+    check(b.bottom)
+    t.buffer = b
     -- A track with a bend: north, then to the left and to the west, where the stop is.
     local head = put("straight-rail", 201, 41, defines.direction.north).get_rail_end(defines.rail_direction.front)
     if head.location.direction ~= defines.direction.north then head.flip_direction() end
@@ -288,7 +330,41 @@ return function(test)
     stop.destroy()
   end
 
+  local function holds(inserters)
+    for _, inserter in pairs(inserters) do if inserter.held_stack.valid_for_read then return true end end
+    return false
+  end
+  local function buffer_run()
+    local b = t.buffer
+    local now, station = hook("trip", b.train), b.train.station
+    if now and now.stage == "loading" and station == b.top then
+      b.top_chest.remove_item({ name = "iron-plate", count = b.train.insert({ name = "iron-plate", count = 600 }) })
+    end
+    if station == b.bottom and now then
+      if now.stage == "unloading" and holds(b.loads) then b.wrong = "loads while it unloads" end
+      if now.stage == "loading" and holds(b.unloads) then b.wrong = "unloads while it loads" end
+      once("box " .. now.stage, true, function() end)
+      if later("box " .. now.stage, 30) then
+        local wants = 0
+        for _, filter in pairs(b.box.get_requester_point().filters or {}) do wants = wants + filter.count end
+        same("a requester chest orders something only while a train loads: " .. now.stage, wants > 0, now.stage == "loading")
+      end
+    end
+    once("buffer full", now == nil and b.top_chest.get_item_count() == 0, function()
+      same("a buffer: the inserters empty the train", b.train.get_item_count(), 0)
+      T.lines(b, "bottom", { { way = "request", item = "iron-plate", room = 100 }, { way = "provide", item = "iron-plate" } })
+      hook("set", b.halfway, { lines = { { id = 1, way = "request", item = "iron-plate", room = 400, hold = 0, networks = { [b.network] = true } } } })
+    end)
+    once("buffer out", seen["buffer full"] and now and now.to == b.halfway and now.stage == "bring", function()
+      local total = b.train.get_item_count()
+      for _, chest in pairs(b.chests) do total = total + chest.get_item_count() end
+      same("and the same stop loads the next one", { now.from == b.bottom, b.train.get_item_count() >= 400, total <= 600 and total > 500 }, { true, true, true })
+      same("only the right inserters work", b.wrong, nil)
+    end)
+  end
+
   return function(tick)
+    if tick > 1 then buffer_run() end
     if tick == 1 then
       T.build_ground(true)
       return build()
@@ -310,7 +386,7 @@ return function(test)
       same("the train does stand in the bend", bend.cars[5].orientation ~= bend.cars[1].orientation, true)
     end)
     if tick == 6500 then
-      for _, name in ipairs({ "top", "bottom", "top away", "bottom away", "bend" }) do same("step " .. name .. " was reached", seen[name] ~= nil, true) end
+      for _, name in ipairs({ "top", "bottom", "top away", "bottom away", "bend", "buffer full", "buffer out", "box loading", "box unloading" }) do same("step " .. name .. " was reached", seen[name] ~= nil, true) end
       test.finish("points")
     end
   end

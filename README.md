@@ -54,9 +54,16 @@ stations, such as a central warehouse.
   leaves the items alone that another station is still waiting for.
 - Buffers never send anything to each other.
 
-Inserters that unload a train would also take the items back that another train loads there.
-So build two stops for a warehouse and connect both to the same chests. One requests
-the items, the other provides them. Turn on **Buffer** at both.
+One stop is enough for a warehouse. Add a **Request** and a **Provide** line for the item,
+and connect all inserters to the wire points:
+
+- The inserters that load need **Set filters**.
+- The inserters that unload need **Enable/disable**, with the condition **Anything < 0**.
+
+Without that, the inserters that unload would take the items back while a train loads.
+
+For more traffic, build two stops and connect both to the same chests. One requests the items,
+the other provides them. Turn on **Buffer** at both.
 
 ## How much does a train bring?
 
@@ -101,10 +108,12 @@ to it, and it sends:
 
 | Where the train is | What it sends |
 | --- | --- |
-| Loading at a station | What this wagon still needs |
-| Unloading at a station | What is in this wagon |
-| At a depot or a fuel stop | What is in it. For a locomotive, that's its fuel |
-| At a cleanup stop | What is in the wagon |
+| Loading at a station | What this wagon still needs, above 0 |
+| Unloading at a station or a cleanup stop | What is in this wagon, below 0 |
+| At a depot or a fuel stop | What is in it, below 0. For a locomotive, that's its fuel |
+
+So 200 means that the wagon still wants 200, and -200 means that it has 200. This is the
+same at every stop.
 
 It also sends the signal **L** for a locomotive, **C** for a cargo wagon or **F** for a
 fluid wagon. Without a train, it sends nothing.
@@ -117,8 +126,12 @@ To load a wagon, connect its wire point to one of these:
 - **Requester chests** — Turn on **Set requests** and turn off **Read contents**.
   Otherwise the chest counts its own items as part of the request.
 
-Don't join these wires with the ones you use for **In stock**, or the stop counts
-what the wagon needs as stock.
+If trains also load at the same stop, connect the inserters that unload to the wire point
+too. Turn on **Enable/disable** and set the condition to **Anything < 0**. Then they work only while
+a train unloads.
+
+Don't join these wires with the ones you use for **In stock**, or the stock
+at the stop will be wrong.
 
 A wagon hides its wire point, but you can still click it there with a wire in your hand.
 With an empty hand, that click opens the locomotive or cargo wagon.

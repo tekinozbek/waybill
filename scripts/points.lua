@@ -1,6 +1,7 @@
 -- Wire points: one connector for each place of a stop, in the middle of the track below the middle of the car. It says on
--- its wires what kind of car stands there, and what is in it. While a train loads, a wagon says what it still needs
--- instead, because both on one wire would add up. It belongs to the stop, so it stays with its wires when the train leaves.
+-- its wires what kind of car stands there, and what is in it, as numbers below zero. While a train loads, a wagon says
+-- what it still needs instead, as numbers above zero. It never says both, because they would add up. It belongs to
+-- the stop, so it stays with its wires when the train leaves.
 --   stop.points[place] = { entity, side = its direction towards the stop, wired = true if it has wires, picture = what is
 --     drawn below the wagon, sent = what it says now, as text }
 --   stop.awaits = { places = list of { place }, till } places of a copied stop whose wires are still to come
@@ -354,6 +355,8 @@ local function cars_at(train, entity)
   return cars
 end
 
+-- Above zero, the car wants an item, and below zero it has it, at every kind of stop. Filters and requests ignore numbers
+-- below zero, so what loads a train doesn't work while one unloads at the same place.
 -- The kind of car is a virtual signal, so an inserter or a requester chest never takes it for an item.
 local KINDS = { locomotive = "signal-L", ["cargo-wagon"] = "signal-C", ["fluid-wagon"] = "signal-F" }
 local function about(car, needs, contents)
@@ -371,7 +374,7 @@ local function about(car, needs, contents)
       if amount > 0 then add(goods.signal(part.item), amount, part.item) end
     end
   elseif contents then
-    for _, part in ipairs(goods.in_car(car)) do add(goods.signal(part.item), part.amount, part.item) end
+    for _, part in ipairs(goods.in_car(car)) do add(goods.signal(part.item), -part.amount, part.item) end
   end
   return list, table.concat(text, " ")
 end
