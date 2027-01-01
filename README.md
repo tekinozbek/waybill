@@ -157,8 +157,13 @@ that you see in the line. If a circuit turns a stop off, it gets no new trains. 
 is already on its way still comes, and waits there until the stop is on again. Your
 inserters can already load or unload it.
 
-If several stations can provide something, small loads that are needed at once go
-first. After that, the station with the highest priority does.
+If one stop requests several items, small orders by wire and items that are nearly out go
+first. An item is nearly out when less than a quarter of what you want is there or on its way.
+Otherwise, the item that has waited longest goes first, so they take turns. A train
+that is sent for an item starts its wait again. A few pieces that only fill up a train
+don't count.
+
+If several stations can provide the same item, the one with the highest priority goes first.
 
 A train that already stands at one of the two stops goes first, because it is in the way
 there. After that, the train that can bring the most goes. If several can bring the same load,

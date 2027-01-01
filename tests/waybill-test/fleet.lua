@@ -3,8 +3,9 @@ local T = require("trips")
 local NORTH, EAST, SOUTH, WEST = defines.direction.north, defines.direction.east, defines.direction.south, defines.direction.west
 local RED = defines.wire_connector_id.circuit_red
 
--- The ground has no room for all tracks, so there are two runs. "stores" has the cleanup stops and the buffers.
-return function(test, stores)
+-- The ground has no room for all tracks, so there are three runs. "stores" has the cleanup stops and the buffers, and "fair"
+-- has stops and trains that share something.
+return function(test, part)
   local hook, same, say = test.hook, test.same, test.say
   local cases, tracks = {}, 0
   local function trip(train) return hook("trip", train) end
@@ -504,16 +505,97 @@ return function(test, stores)
     end
   end
 
+  local first_fair = #cases + 1
+  -- One train, and a stop that always wants more of two items. They take turns, although iron is the better load each time.
+  local function turns(name, prepare)
+    cases[#cases + 1] = function()
+      local track = next_track()
+      local ids, seen, last = { [track.network] = true }, {}, nil
+      local other = stop_at("Copper " .. track.x, "station", track.x + 2, -5, NORTH, ids)
+      local train, chests = prepare(track, other, ids)
+      return function(tick)
+        for _, one in ipairs(chests) do
+          local have = one[1].get_item_count(one[2])
+          if have < one[3] then one[1].insert({ name = one[2], count = one[3] - have }) end
+        end
+        local now = trip(train)
+        if now and now.stage ~= "unloading" and (not last or last.stage == "unloading") then
+          local most = now.load[1]
+          for _, part in ipairs(now.load) do if part.amount > most.amount then most = part end end
+          seen[#seen + 1] = most.item
+        end
+        last = now
+        if now and now.stage == "loading" and train.station == now.from then
+          for _, part in ipairs(now.load) do
+            local missing = part.amount - train.get_item_count(part.item)
+            if missing > 0 then train.insert({ name = part.item, count = missing }) end
+          end
+        elseif now and now.stage == "unloading" then
+          for _, item in pairs(train.get_contents()) do train.remove_item({ name = item.name, count = item.count }) end
+        end
+        if tick == 5900 then same(name, { seen[1], seen[2], seen[3], seen[4] }, { "iron-plate", "copper-plate", "iron-plate", "copper-plate" }) end
+      end
+    end
+  end
+  local function two_providers(copper, more, second)
+    return function(track, other, ids)
+      T.lines(track, "top", { { way = "provide", item = "iron-plate" } })
+      hook("set", other, { lines = { { id = 1, way = "provide", item = "copper-plate", hold = 0, room = 0 } } })
+      T.lines(track, "bottom", {
+        { way = "request", item = "iron-plate", room = 20000, smallest = more and 4000 },
+        second or { way = "request", item = "copper-plate", room = 20000, smallest = more and 1000 },
+      })
+      if second and second.whole then
+        local asks = put("constant-combinator", track.bottom.position.x - 2.5, track.bottom.position.y + 2)
+        local GREEN = defines.wire_connector_id.circuit_green
+        asks.get_wire_connector(GREEN, true).connect_to(track.bottom.get_wire_connector(GREEN, true))
+        asks.get_or_create_control_behavior().get_section(1).set_slot(1, { value = { type = "item", name = "copper-plate", quality = "normal" }, min = 8000 })
+      end
+      if more then track.top.train_stop_priority = 90 end
+      local train = train_of(LONG, track.x, 20, NORTH, ids)
+      train.manual_mode = false
+      return train, { { track.top_chest, "iron-plate", 4800 }, { chest_at(other, 1.5, 0), "copper-plate", copper } }
+    end
+  end
+  turns("two items take turns, whatever the size and the priority", two_providers(1000, true))
+  turns("they also do if both are nearly out", two_providers(4000))
+  turns("with a smallest load too", two_providers(1000, false, { way = "request", item = "copper-plate", room = 20000, smallest = 1000 }))
+  turns("and with a smallest load by wire", two_providers(1000, false, { way = "request", whole = true, smallest = 1000 }))
+  turns("and if they come from the same station", function(track, _, ids)
+    T.lines(track, "top", { { way = "provide", item = "iron-plate" }, { way = "provide", item = "copper-plate" } })
+    T.lines(track, "bottom", {
+      { way = "request", item = "iron-plate", room = 20000 }, { way = "request", item = "copper-plate", room = 20000 },
+    })
+    local more = put("steel-chest", track.top.position.x + 2.5, track.top.position.y)
+    more.get_wire_connector(RED, true).connect_to(track.top_chest.get_wire_connector(RED, true))
+    local train = train_of(SHORT, track.x, 20, NORTH, ids)
+    train.manual_mode = false
+    return train, { { track.top_chest, "iron-plate", 4000 }, { more, "copper-plate", 4000 } }
+  end)
+
+  -- The iron comes with a few copper plates. That isn't copper's turn, because another station has far more of it.
+  turns("a few pieces on the way don't count as a turn", function(track, other, ids)
+    local train, chests = two_providers(4800)(track, other, ids)
+    T.lines(track, "top", { { way = "provide", item = "iron-plate" }, { way = "provide", item = "copper-plate" } })
+    T.lines(track, "bottom", { { way = "request", item = "copper-plate", room = 20000 }, { way = "request", item = "iron-plate", room = 20000 } })
+    track.top.train_stop_priority = 90
+    local more = put("steel-chest", track.top.position.x + 2.5, track.top.position.y)
+    more.get_wire_connector(RED, true).connect_to(track.top_chest.get_wire_connector(RED, true))
+    chests[1][3] = 4700
+    chests[3], chests[4] = { more, "iron-plate", 4700 }, { track.top_chest, "copper-plate", 100 }
+    return train, chests
+  end)
+
   local run = {}
   return function(tick)
     if tick == 1 then
       T.build_ground(true)
       for i, case in ipairs(cases) do
-        if (i >= first_store) == (stores or false) then run[#run + 1] = case() end
+        if part == (i >= first_fair and "fair" or i >= first_store and "stores" or "fleet") then run[#run + 1] = case() end
       end
       return
     end
     for _, case in ipairs(run) do case(tick) end
-    if tick == 6000 then test.finish(stores and "stores" or "fleet") end
+    if tick == 6000 then test.finish(part) end
   end
 end

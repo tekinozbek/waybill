@@ -7,8 +7,10 @@
 --                            Buffers, which choose last, leave these alone
 --   stop.patience            since when a load of this stop waits for a train that is nearly free and would be there earlier
 --   stop.waiting             since when a request of this stop has waited for a train
+--   stop.since               the same for each item that it wants, as { [item] = tick }. A train that is sent for it starts
+--                            this again, so that all items of a stop get their turn
 -- A need is one item that a stop still wants:
---   { line, item, space = how much is still to come, wire = true if a wire asks for it, nearly_out, smallest,
+--   { line, item, space = how much is still to come, since, wire = true if a wire asks for it, nearly_out, smallest,
 --     why = the reason why no train comes }
 local networks = require("scripts.networks")
 local check = require("scripts.check")
@@ -22,7 +24,8 @@ local util = require("util")
 
 local dispatch = {}
 
-local NEARLY_OUT = 1 / 4 -- of the room
+local NEARLY_OUT = 1 / 4 -- of what is wanted
+local ENOUGH = 1 / 2 -- of what any train could bring of an item now. With less, a load isn't this item's turn.
 local MOST_TRIES = 3 -- trains whose way is checked for one stop in one round. The last one is whichever had to wait
 -- longest for that, so that all of them get their turn.
 local MOST_TRIPS = 3 -- for one stop in one round
@@ -143,7 +146,8 @@ end
 local function needs_by_wire(stop, line)
   local needs, wanted, mistakes, skip, others = {}, {}, {}, left_out(stop, line), false
   for item, count in pairs(wires.read(stop, wires.colors(stop, line, "wanted"))) do
-    local space = count - wires.amount(stop, line, item) - trips.coming(stop, line, item)
+    local have = wires.amount(stop, line, item) + trips.coming(stop, line, item)
+    local space = count - have
     if skip[item] then
       others = true
       if skip[item] == "provide" and space > 0 then
@@ -156,7 +160,9 @@ local function needs_by_wire(stop, line)
       if space > 0 and mistake then
         mistakes[#mistakes + 1] = no_math(item, "smallest")
       elseif space > 0 then
-        needs[#needs + 1] = { line = line, item = item, space = space, wire = true, wanted = count, smallest = smallest }
+        needs[#needs + 1] = { line = line, item = item, space = space, wire = true, wanted = count, smallest = smallest,
+          -- Without a smallest load, it goes at once anyway.
+          nearly_out = smallest and have < count * NEARLY_OUT or nil }
       end
     end
   end
@@ -180,6 +186,12 @@ local function look_at_requests(stop)
       lines[line.id] = about
     end
   end
+  local before, since = stop.since or {}, {}
+  for _, need in ipairs(needs) do
+    need.since = before[need.item] or game.tick
+    since[need.item] = need.since
+  end
+  stop.since = since
   return needs, lines
 end
 
@@ -330,22 +342,26 @@ local function why_not(stop, need, provider, given, free, any_train)
 end
 
 -- What goes first in a train: small orders by wire, then what is nearly out, then the rest. While a small load
--- is on its way, the next order by wire only fills up what is left.
+-- is on its way, the next order by wire only fills up what is left. Of each of these, what has waited longest goes first.
 local function in_order(needs, small_coming)
-  local groups = { {}, {}, {} }
+  local groups = { {}, {}, {}, {} }
   for _, need in ipairs(needs) do
     local at_once = need.wire and not need.smallest
-    table.insert(groups[at_once and (small_coming and 3 or 1) or need.nearly_out and 2 or 3], need)
+    table.insert(groups[at_once and (small_coming and 4 or 1) or need.nearly_out and 2 or 3], need)
   end
-  -- Of the rest, what follows the player's own smallest load comes first, because it can't take less.
-  table.sort(groups[3], function(a, b)
+  -- If they are alike, what follows the player's own smallest load comes first, because it can't take less.
+  local function before(a, b)
+    if a.since ~= b.since then return a.since < b.since end
     if (a.smallest ~= nil) ~= (b.smallest ~= nil) then return a.smallest ~= nil end
     if (a.wire or false) ~= (b.wire or false) then return not a.wire end
     if a.line.id ~= b.line.id then return a.line.id < b.line.id end
     return a.item < b.item
-  end)
+  end
   local list = {}
-  for _, group in ipairs(groups) do for _, need in ipairs(group) do list[#list + 1] = need end end
+  for _, group in ipairs(groups) do
+    table.sort(group, before)
+    for _, need in ipairs(group) do list[#list + 1] = need end
+  end
   return list
 end
 
@@ -364,22 +380,24 @@ local function make_load(stop, needs, provider, class, small_coming)
       amount = trains.put(wagons, need.item, amount)
     end
     if amount > 0 and amount >= (need.smallest or 0) then
-      load[#load + 1] = { item = need.item, amount = amount, need = need, given = given }
+      local part = { item = need.item, amount = amount, need = need, given = given }
+      load[#load + 1] = part
       used = used + stacks(amount, need.item, class.facts)
       if need.smallest then
-        worth = true
+        worth, part.urgent = true, need.nearly_out
       elseif need.wire then
-        small = small or not small_coming
+        small, part.urgent = small or not small_coming, not small_coming
       elseif need.nearly_out then
         local _, wagon = trains.capacity(class.facts, need.item)
-        if amount >= math.min(wagon, need.space) then worth, urgent = true, true end
+        if amount >= math.min(wagon, need.space) then worth, part.urgent = true, true end
       end
+      urgent = urgent or part.urgent or false
     end
   end
   if #load == 0 then return end
   worth = worth or trains.is_full(wagons, load)
   if not worth and not small then return end
-  return { parts = load, urgent = urgent or small, small = small and not worth, used = used }
+  return { parts = load, urgent = urgent, small = small and not worth, used = used }
 end
 
 -- The same, but if that load isn't worth a trip, another one may be: what goes first can take the room that something
@@ -405,11 +423,28 @@ local function best_load(stop, needs, provider, class, small_coming)
   end
 end
 
--- If a is the better choice: what is needed at once, then the priority of the provider, then a train that is already at
--- one of the stops, so that it needn't make room, then the bigger load, then the smaller train, so that the big ones stay
--- free for big loads. Gives nil if they are alike.
+-- Finds out whose turn a load is, and since when that waits. A few pieces of an item that only fill up a train aren't its
+-- turn, or else it would never get more. "most" says how much of each need the best load brings.
+local function find_turns(load, most)
+  local best, highest = nil, 0
+  load.since = math.huge
+  for _, part in ipairs(load.parts) do
+    local share = part.amount / most[part.need]
+    part.turn = share >= ENOUGH
+    if (part.urgent or not load.urgent) and share > highest then best, highest = part, share end
+  end
+  best.turn = true
+  for _, part in ipairs(load.parts) do
+    if part.turn and (part.urgent or not load.urgent) then load.since = math.min(load.since, part.need.since) end
+  end
+end
+
+-- If a is the better choice: what is needed at once, then what has waited longest, then the priority of the provider, then
+-- a train that is already at one of the stops, so that it needn't make room, then the bigger load, then the smaller train,
+-- so that the big ones stay free for big loads. Gives nil if they are alike.
 local function goes_first(a, b)
   if a.load.urgent ~= b.load.urgent then return a.load.urgent end
+  if a.load.since ~= b.load.since then return a.load.since < b.load.since end
   if a.priority ~= b.priority then return a.priority > b.priority end
   if a.here ~= b.here then return a.here end
   if a.load.used ~= b.load.used then return a.load.used > b.load.used end
@@ -620,15 +655,25 @@ local function send(stop, needs)
     end
     return false
   end
+  local loads, most = {}, {}
   for _, provider in ipairs(providers) do
-    local at, priority = provider.stop.entity.position, provider.stop.entity.train_stop_priority
-    local rest = math.abs(at.x - entity.position.x) + math.abs(at.y - entity.position.y)
-    provider.fits = {}
-    local full_stop
+    provider.fits, loads[provider] = {}, {}
     for _, about in ipairs(free) do
       local class = about.class
       provider.fits[class] = class.surface == entity.surface.index and trains.class_fits(class, stop) and trains.class_fits(class, provider.stop)
-      local load = provider.fits[class] and not provider.held and #about.records > 0 and best_load(stop, order, provider, class, small_coming)
+      local load = provider.fits[class] and not provider.held and #about.records > 0 and best_load(stop, order, provider, class, small_coming) or nil
+      loads[provider][class] = load
+      for _, part in ipairs(load and load.parts or {}) do most[part.need] = math.max(most[part.need] or 0, part.amount) end
+    end
+  end
+  for _, by_class in pairs(loads) do for _, load in pairs(by_class) do find_turns(load, most) end end
+  for _, provider in ipairs(providers) do
+    local at, priority = provider.stop.entity.position, provider.stop.entity.train_stop_priority
+    local rest = math.abs(at.x - entity.position.x) + math.abs(at.y - entity.position.y)
+    local full_stop
+    for _, about in ipairs(free) do
+      local class = about.class
+      local load = loads[provider][class]
       if load then
         local since, told = trains.no_way_since(provider.stop, trains.way_key(entity, class.facts)), false
         local choice, unit_number = { from = provider, load = load, priority = priority, stacks = class.facts.stacks }, provider.stop.entity.unit_number
@@ -715,6 +760,8 @@ local function send(stop, needs)
           }
         end
         stop.patience = nil
+        -- One tick later than now, so that it comes after what began to wait in this tick.
+        for _, part in ipairs(choice.load.parts) do if part.turn then stop.since[part.item] = game.tick + 1 end end
         trips.start(train, from, entity, load, choice.load.small)
         return true
       end
@@ -845,7 +892,7 @@ function dispatch.look(stop)
     end
   end
   if not works then
-    stop.waiting = nil
+    stop.waiting, stop.since = nil, nil
     return
   end
 

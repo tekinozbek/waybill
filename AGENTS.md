@@ -38,6 +38,9 @@ These were decided with the owner. Don't change them without asking.
 - A train with less than a quarter of its fuel gets no trip, even without a fuel stop. The distance doesn't count.
 - An idle train with less than half of its fuel goes to a free fuel stop, if it can go on to a depot from there. It still gets
   trips on its way there. Trains that are low on fuel come first.
+- The items that one stop requests take turns. Of equally urgent loads, the one with the item that has waited longest goes
+  first, before the priority of the provider and the size of the load. Within a train, that item is loaded first too. A
+  load is only an item's turn if it brings at least half of what the best load could bring of it now.
 - A load waits for a train that is nearly free only if that one should be at the provider earlier than the idle one. A map
   setting says how long at most, with 25 seconds as its default, and 0 turns it off. Urgent loads never wait.
 - A wire point with a wire is never removed because a setting changed.
