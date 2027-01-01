@@ -203,7 +203,8 @@ local function slots_of(inventory)
 end
 
 -- { size, front and back = if it has locomotives that way, wagons = see slots_of, tank = how much all its fluid
--- wagons hold together, key = all of this as text }
+-- wagons hold together, key = all of this as text, stacks = how much it can carry in all, in stacks, tank_stacks =
+-- the same for its fluid wagons. Each of them counts like a cargo wagon, 40 stacks. }
 function trains.facts(record)
   if record.facts then return record.facts end
   local train = record.train
@@ -218,6 +219,12 @@ function trains.facts(record)
     for _, only in ipairs(slots.only) do key[#key + 1] = only.kind .. "*" .. only.count end
   end
   facts.key = table.concat(key, " ")
+  facts.tank_stacks = #train.fluid_wagons * 40
+  facts.stacks = facts.tank_stacks
+  for _, slots in ipairs(facts.wagons) do
+    facts.stacks = facts.stacks + slots.any
+    for _, only in ipairs(slots.only) do facts.stacks = facts.stacks + only.count end
+  end
   record.facts = facts
   return facts
 end

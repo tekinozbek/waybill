@@ -53,8 +53,7 @@ function dispatch.find_providers()
 end
 
 local function number(amount) return util.format_number(amount) end
-local FLUID_STACKS = 40 -- a load of a fluid counts like this many stacks, a cargo wagon
-local function stacks(amount, item) return goods.is_fluid(item) and FLUID_STACKS or math.ceil(amount / goods.stack(item)) end
+local function stacks(amount, item, facts) return goods.is_fluid(item) and facts.tank_stacks or math.ceil(amount / goods.stack(item)) end
 -- How much of a fluid can go depends on the train, see trains.put.
 local function full_stacks(amount, item)
   local stack = goods.stack(item)
@@ -346,7 +345,7 @@ local function make_load(stop, needs, provider, class, small_coming)
     end
     if amount > 0 and amount >= (need.smallest or 0) then
       load[#load + 1] = { item = need.item, amount = amount, need = need, given = given }
-      used = used + stacks(amount, need.item)
+      used = used + stacks(amount, need.item, class.facts)
       if need.smallest then
         worth = true
       elseif need.wire then
@@ -387,12 +386,14 @@ local function best_load(stop, needs, provider, class, small_coming)
 end
 
 -- If a is the better choice: what is needed at once, then the priority of the provider, then a train that is already at
--- one of the stops, so that it needn't make room, then the bigger load, then the shorter way.
+-- one of the stops, so that it needn't make room, then the bigger load, then the smaller train, so that the big ones stay
+-- free for big loads, then the shorter way.
 local function better(a, b)
   if a.load.urgent ~= b.load.urgent then return a.load.urgent end
   if a.priority ~= b.priority then return a.priority > b.priority end
   if a.here ~= b.here then return a.here end
   if a.load.used ~= b.load.used then return a.load.used > b.load.used end
+  if a.stacks ~= b.stacks then return a.stacks < b.stacks end
   if a.distance ~= b.distance then return a.distance < b.distance end
   return a.record.id < b.record.id
 end
@@ -533,7 +534,7 @@ local function send(stop, needs)
       local load = provider.fits[class] and not provider.held and #about.records > 0 and best_load(stop, order, provider, class, small_coming)
       if load then
         local since, told = trains.no_way_since(provider.stop, way_on(stop, class.facts)), false
-        local choice, unit_number = { from = provider, load = load, priority = priority }, provider.stop.entity.unit_number
+        local choice, unit_number = { from = provider, load = load, priority = priority, stacks = class.facts.stacks }, provider.stop.entity.unit_number
         local may_block = here[1] or provider.in_the_way[1]
         if places <= 0 then
           full_stop = entity

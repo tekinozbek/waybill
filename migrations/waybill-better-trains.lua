@@ -1,0 +1,1 @@
+-- Trains and stops keep more in the storage now. The game calls on_configuration_changed because of this file, which adds it.

@@ -132,6 +132,10 @@ inserters can already load or unload it.
 If several stations can provide something, small loads that are needed at once go
 first. After that, the station with the highest priority does.
 
+A train that already stands at one of the two stops goes first, because it is in the way
+there. After that, the train that can bring the most goes. If several can bring the same load,
+the smallest of them goes, so your big trains stay free for big loads.
+
 A station also takes shorter trains, if their wagons line up with its
 **Configuration**. For example, a stop for 1L 4C also takes a 1L 2C train.
 If a train has locomotives at both ends, its wagons have to line up both ways.
