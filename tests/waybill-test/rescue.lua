@@ -185,6 +185,32 @@ return function(test)
     end
   end
 
+  -- The player upgrades a wagon while it loads. Only Space Age has better wagons.
+  cases[#cases + 1] = function()
+    if not script.active_mods.quality then return function() end end
+    local track, barred = iron(1000, 100), iron(1000, 100)
+    barred.train.cargo_wagons[1].get_inventory(CARGO).set_bar(11)
+    barred.train.cargo_wagons[1].get_inventory(CARGO).set_filter(2, "iron-plate")
+    local function upgrade(one)
+      local old = one.train.cargo_wagons[1]
+      one.before = old.get_inventory(CARGO).get_bar()
+      one.wagon = game.surfaces["trips"].create_entity({ name = "cargo-wagon", position = old.position, direction = old.direction, quality = "rare", force = "player", fast_replace = true, spill = false })
+      one.train = one.wagon.train
+    end
+    local function look(one)
+      local inventory, filters = one.wagon.get_inventory(CARGO), {}
+      for i = 1, #inventory do if inventory.get_filter(i) then filters[#filters + 1] = i end end
+      return { one.before < 11, #inventory, inventory.get_bar(), filters }
+    end
+    return function(tick)
+      for name, one in pairs({ upgrade = track, ["upgrade barred"] = barred }) do once(name, stage(one.train) == "loading", function() upgrade(one) end) end
+      if tick == 2000 then
+        same("an upgraded wagon has all its slots", look(track), { true, 60, 61, {} })
+        same("or what the player had blocked", look(barred), { true, 60, 11, { 2 } })
+      end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then

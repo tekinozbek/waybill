@@ -41,6 +41,7 @@ script.on_event(defines.events.on_train_created, function(event)
   local old = {}
   if event.old_train_id_1 then old[#old + 1] = event.old_train_id_1 end
   if event.old_train_id_2 then old[#old + 1] = event.old_train_id_2 end
+  trips.upgraded(event.train)
   trains.created(event.train, old)
   trips.changed(event.train, old)
   errands.changed(event.train, old)

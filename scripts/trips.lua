@@ -364,6 +364,28 @@ function trips.forget_missing_items()
   end
 end
 
+-- The wagons whose slots were freed in this tick. When the player upgrades a wagon, the game cuts it out of its train, and
+-- then the new one comes with a copy of the blocked slots. All of that happens in one tick.
+local freed = { tick = -1 }
+local function remember_wagons(bars)
+  if freed.tick ~= game.tick then freed = { tick = game.tick } end
+  for _, old in pairs(bars) do
+    if old.wagon.valid then freed[#freed + 1] = { old = old, surface = old.wagon.surface, at = old.wagon.position } end
+  end
+end
+
+-- A new train was made. If it's only the new wagon from an upgrade, it gets back what the player had blocked.
+function trips.upgraded(train)
+  local wagon = train.cargo_wagons[1]
+  if freed.tick ~= game.tick or not wagon or #train.carriages > 1 then return end
+  for _, one in ipairs(freed) do
+    local x, y = one.at.x - wagon.position.x, one.at.y - wagon.position.y
+    if one.surface == wagon.surface and x * x + y * y < 1 then
+      return trains.free_slots({ { wagon = wagon, bar = one.old.bar, size = one.old.size, reserved = one.old.reserved } })
+    end
+  end
+end
+
 -- A wagon was added to or removed from a train on a trip, so the trip can't go on. A train that is cut in two
 -- gives two new trains, and both have the stops. So the trip itself is only forgotten in the next round.
 function trips.changed(train, old_ids)
@@ -376,6 +398,7 @@ function trips.changed(train, old_ids)
       clear_alert(trip)
       -- The new train may get a trip at once, and that one has to know what the player had blocked.
       if trip.bars then
+        remember_wagons(trip.bars)
         trains.free_slots(trip.bars)
         trip.bars = nil
       end

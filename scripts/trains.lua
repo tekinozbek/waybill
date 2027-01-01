@@ -428,7 +428,7 @@ function trains.block_slots(train, load)
     local wagon = { inventory = inventory, slots = slots_in(inventory), open = 0, last = 0, taken = {}, reserved = {}, bar = inventory.supports_bar() and inventory.get_bar() or nil }
     for _, slot in ipairs(wagon.slots) do if not slot then wagon.open = wagon.open + 1 end end
     wagons[i] = wagon
-    undo[i] = { wagon = entity, bar = wagon.bar, reserved = wagon.reserved }
+    undo[i] = { wagon = entity, bar = wagon.bar, size = #inventory, reserved = wagon.reserved }
   end
 
   local rest, left = {}, {}
@@ -493,7 +493,8 @@ function trains.free_slots(undo)
     if old.wagon.valid then
       local inventory = old.wagon.get_inventory(CARGO)
       if old.bar then
-        if old.bar > #inventory then inventory.set_bar() else inventory.set_bar(old.bar) end
+        -- Without a bar, it was behind the last slot. An upgraded wagon may have more slots.
+        if old.bar > math.min(old.size or #inventory, #inventory) then inventory.set_bar() else inventory.set_bar(old.bar) end
       end
       for _, slot in ipairs(old.reserved or {}) do
         -- If the player changed the filter in the meantime, it stays.
