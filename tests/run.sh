@@ -18,6 +18,7 @@
 #   exact  stops with the same name, and stops that are closed or turned off
 #   stalled trains without fuel or stuck on the way, cargo that nobody ordered, and items in the hands of inserters
 #   strays trains that a player sends somewhere else, drives by hand or leaves with cargo at a fuel stop
+#   rescue what goes wrong at a bad moment: a rail that is gone, no fuel, manual mode, and upgraded wagons
 #   changes removes, renames and rebuilds things in the middle of a trip
 #   speed  measures the mod with 500 stops and 300 trains
 #   panel  uses the panel as a player would, on player.zip, an empty map that has a player
@@ -233,13 +234,18 @@ run_strays() {
   factorio strays --create "$(win "$work/strays/map.zip")" &&
     factorio strays --benchmark "$(win "$work/strays/map.zip")" --benchmark-ticks 6100
 }
+run_rescue() {
+  prepare rescue
+  factorio rescue --create "$(win "$work/rescue/map.zip")" &&
+    factorio rescue --benchmark "$(win "$work/rescue/map.zip")" --benchmark-ticks 6100
+}
 run_speed() {
   prepare speed
   factorio speed --create "$(win "$work/speed/map.zip")" &&
     factorio speed --benchmark "$(win "$work/speed/map.zip")" --benchmark-ticks 1600
 }
 
-all=${RUNS:-save trips depots panel changes rules choices points goods alerts copies edges mishaps twists waiting parked exact stalled strays}
+all=${RUNS:-save trips depots panel changes rules choices points goods alerts copies edges mishaps twists waiting parked exact stalled strays rescue}
 # The game can also crash after the last check.
 # At most four at once, or the computer runs out of memory.
 for run in $all; do

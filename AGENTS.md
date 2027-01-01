@@ -111,7 +111,8 @@ without a free depot, and trains that are served at a depot (`tests/waybill-test
 trains with one depot (`tests/waybill-test/parked.lua`). One checks stops with the same name and stops that are
 turned off (`tests/waybill-test/exact.lua`), and one checks trains that have no fuel or are stuck
 (`tests/waybill-test/stalled.lua`). One checks trains that a player sends somewhere
-else or drives by hand (`tests/waybill-test/strays.lua`). One checks blueprints, copy and paste, and stops that are destroyed and
+else or drives by hand (`tests/waybill-test/strays.lua`). One checks what goes wrong at a bad moment, such as a rail
+that is gone, no fuel or an upgraded wagon (`tests/waybill-test/rescue.lua`). One checks blueprints, copy and paste, and stops that are destroyed and
 built again (`tests/waybill-test/copies.lua`). One checks a player's own interrupts and trains, turns between stops, and unusual numbers
 on wires (`tests/waybill-test/edges.lua`). One uses the panels as a player would, on `tests/player.zip`, an empty
 map that has one. It also measures the overview with 300 rows. After the other tests, the speed test

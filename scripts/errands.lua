@@ -232,7 +232,8 @@ local function places_for(record, kind)
     if stop and stop.kind == kind and place.force == force and place.surface == surface and networks.meet(ids, stop.networks) then
       local size = kind == "depot" and trains.stop_length(stop) or stop.size
       if fit[size] == nil then fit[size] = trains.fits(facts, stop) end
-      if fit[size] and stop.entity.valid then
+      -- The list is from the start of the round, and the rail may be gone since then.
+      if fit[size] and stop.entity.valid and stop.entity.connected_rail then
         list[#list + 1] = { stop = stop, distance = math.abs(at.x - place.x) + math.abs(at.y - place.y), unit = place.unit, priority = place.priority }
       end
     end
