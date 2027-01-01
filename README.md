@@ -215,7 +215,8 @@ Wagons can stand anywhere. For example, a stop for 2L also takes a 1L 1C train.
 
 A train unloads at a cleanup stop when it has cargo that no station takes. That can be
 leftover cargo from a trip that ended early, or cargo that Waybill didn't order. Without a
-cleanup stop, such a train gets no trips until you unload it.
+cleanup stop, such a train gets no trips until you unload it. A train that is low on fuel too goes
+to a fuel stop first. If none is free, it goes to a cleanup stop or a depot.
 
 Put inserters and chests there that can take anything. For fluids, build a cleanup stop
 with fluid wagons in its **Configuration**, and put pumps and tanks there. The train leaves

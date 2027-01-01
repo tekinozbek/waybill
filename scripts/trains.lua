@@ -540,6 +540,13 @@ function trains.not_free(record)
   if #records > 0 then return "elsewhere" end -- on its way to a place from an interrupt or the player
 end
 
+-- The locale key for that. With cargo, a train may be low on fuel too.
+function trains.why_text(record, why)
+  if record.thirsty and why == "away" then why = "low-fuel" end
+  if record.thirsty and why == "cargo" then why = "cargo-low-fuel" end
+  return "waybill.train-" .. why
+end
+
 -- The same, but it may be a little old. Ask trains.not_free before a train is sent.
 function trains.seems_not_free(record)
   if storage.trips[record.id] then

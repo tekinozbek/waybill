@@ -428,13 +428,14 @@ local function go(record, kind, avoid, early)
   return entity ~= nil
 end
 
+-- It may be on its way to a place from an interrupt or the player.
+local function goes_elsewhere(record) return not storage.errands[record.id] and (record.train.get_schedule().get_record_count() or 0) > 0 end
+
 -- Sends a train with cargo to a cleanup stop. Gives true if it is on its way or there.
 function errands.clean(record)
   local errand = storage.errands[record.id]
   if errand and errand.kind == "cleanup" then return true end
-  if record.thirsty then return false end
-  -- It may be on its way to a place from an interrupt or the player.
-  if not errand and (record.train.get_schedule().get_record_count() or 0) > 0 then return false end
+  if goes_elsewhere(record) then return false end
   return go(record, "cleanup")
 end
 
@@ -584,7 +585,11 @@ function errands.look(record)
       if not errand and not go(record, "depot", here) then record.stuck = true end
     end
   elseif why == "cargo" and record.thirsty then
-    go(record, "fuel")
+    -- At a cleanup stop or a depot, the player may refuel it.
+    if not go(record, "fuel") then
+      wait_for_fuel(record)
+      if not errands.clean(record) and not errand and not goes_elsewhere(record) and not go(record, "depot", here) then record.stuck = true end
+    end
   elseif why == "cargo" and errands.clean(record) then
     record.resting = nil
   elseif (why == "away" or (why == "cargo" and at_fuel_stop(record))) and not errand then
@@ -619,7 +624,7 @@ function errands.describe(id)
   local there = errand.stop.valid and errand.train.station == errand.stop
   -- At a depot, it may not be ready for a trip.
   local why = there and errand.kind == "depot" and storage.trains[id] and trains.not_free(storage.trains[id])
-  if why then return { "waybill.train-" .. why, id } end
+  if why then return { trains.why_text(storage.trains[id], why), id } end
   return { "waybill.errand-" .. errand.kind .. (there and "-there" or errand.early and "-early" or ""), id, name }
 end
 

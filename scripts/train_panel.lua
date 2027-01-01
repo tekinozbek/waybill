@@ -27,8 +27,7 @@ function train_panel.status(record)
   local errand = errands.describe(record.train.id)
   if errand then return errand end
   local why = trains.not_free(record)
-  if why == "away" and record.thirsty then why = "low-fuel" end
-  if why then return { "waybill.train-" .. why, record.train.id } end
+  if why then return { trains.why_text(record, why), record.train.id } end
   return { record.stuck and "waybill.train-stuck" or "waybill.train-free" }
 end
 

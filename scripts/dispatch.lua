@@ -341,7 +341,7 @@ local function why_not(stop, need, provider, given, free, any_train)
   if why == "free" then return end
   if why[1] == "busy" then return wait_for_turn("waybill.trains-busy") end
   if why[1] == "settling" then return wait_for_turn("waybill.train-settling", why[2]) end
-  return reason(6, "waiting", "waybill.train-" .. why[1], why[2])
+  return reason(6, "waiting", trains.why_text(storage.trains[why[2]], why[1]), why[2])
 end
 
 -- What goes first in a train: small orders by wire, then what is nearly out, then the rest. While a small load

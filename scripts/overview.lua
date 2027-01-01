@@ -51,8 +51,8 @@ function overview.problems(force, most)
         rows[#rows + 1] = train_row(id, { "waybill.in-the-way", id, record.blocks.backer_name })
       elseif not trip and record.away and not record.thirsty and not (errand and errand.kind == "cleanup") then
         rows[#rows + 1] = train_row(id, { "waybill.train-away", id })
-      elseif not trip and record.free == "cargo" and not errand then
-        rows[#rows + 1] = train_row(id, { "waybill.train-cargo", id })
+      elseif not trip and record.free == "cargo" and (not errand or record.thirsty and errand.kind == "depot") then
+        rows[#rows + 1] = train_row(id, { trains.why_text(record, "cargo"), id })
       elseif not trip and record.thirsty and not (errand and errand.kind == "fuel") then
         rows[#rows + 1] = train_row(id, { "waybill.train-low-fuel", id })
       end

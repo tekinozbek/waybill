@@ -637,6 +637,26 @@ return function(test, part)
     end)
   end
 
+  -- Cargo that nobody ordered, and little fuel, without a fuel stop.
+  for _, clean in pairs({ true, false }) do
+    cases[#cases + 1] = function()
+      local track = T.track(next_track_index())
+      local depot = halfway(track, "depot", 30, true)
+      local cleanup = clean and halfway(track, "cleanup", -35)
+      T.fuel(track.train, 20)
+      track.train.insert({ name = "wood", count = 1000 })
+      return function(tick)
+        if tick == 300 then
+          local now = errand(track.train)
+          same("a train with little fuel brings its cargo to a cleanup stop or a depot, " .. tostring(clean), now and now.stop == (cleanup or depot), true)
+        end
+        if tick == 3000 and not clean then
+          same("it says both", hook("call", "train_panel", "status", hook("record", track.train))[1], "waybill.train-cargo-low-fuel")
+        end
+      end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then
