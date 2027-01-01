@@ -80,13 +80,15 @@ end
 local CARS = { "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon" }
 function errands.notice(entity)
   local rail = entity.connected_rail
-  if not rail or standing(entity) then return end
+  if not rail or anyone_at(entity) then return end
   local x, y = rail.position.x, rail.position.y
   for _, car in pairs(entity.surface.find_entities_filtered({ area = { { x - 3, y - 3 }, { x + 3, y + 3 } }, type = CARS })) do
     local train = car.train
     local record = storage.trains[train.id]
-    if record and not train.station and not storage.trips[train.id] and not storage.errands[train.id] and trains.is_at(train, entity) then
+    local busy = storage.trips[train.id] or storage.errands[train.id]
+    if record and not train.station and (train.manual_mode or not busy) and trains.is_at(train, entity) then
       storage.at[entity.unit_number] = train.id
+      if busy then return end -- it goes on from here later
       -- It may also touch the rail of a stop at the other end of the platform.
       local other = record.at and storage.stops[record.at]
       if not (other and other.entity.valid and trains.is_at(train, other.entity)) then record.at = entity.unit_number end
@@ -345,11 +347,10 @@ end
 -- it can't leave, or it's in manual mode.
 function errands.in_the_way(entity)
   local there = anyone_at(entity)
+  if there and there.train.manual_mode then return there.id, "waybill.in-the-way-manual" end
   if there and cannot_leave(there, entity) then return there.id, "waybill.in-the-way-stopped" end
   local idle = errands.occupant(entity)
   if idle and idle.stuck_at == entity.unit_number then return idle.id, "waybill.in-the-way" end
-  local parked = standing(entity)
-  if parked and parked.train.manual_mode then return parked.id, "waybill.in-the-way-manual" end
 end
 
 -- A train at a depot may still get fuel, or lose its last cargo. One at a fuel stop has all it can get when nothing

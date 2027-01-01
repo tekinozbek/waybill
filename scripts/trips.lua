@@ -239,7 +239,7 @@ function trips.follow(id)
       trip.busy = nil
     end
   end
-  local before = trip.stage
+  local before, was_loading = trip.stage, trips.is_loading(trip)
   if left.load then
     trip.stage = train.station == trip.from and "loading" or "pick-up"
     if trip.stage == "loading" then points.arrive(trip.from, train) end
@@ -265,9 +265,10 @@ function trips.follow(id)
     return
   end
   if known and trip.stage ~= before then known.to_load = nil end
-  -- It moves on, so it isn't late any more.
+  -- It moves on, so it isn't late any more. In manual mode the game says that it isn't at the stop, but it still is.
   if trip.stage ~= before and (trip.late or trip.held) then
-    trip.late, trip.held, trip.seen, trip.since, trip.why = nil, nil, nil, nil, nil
+    local stays = trip.held and trip.held.valid and was_loading == trips.is_loading(trip) and trains.is_at(train, trip.held)
+    trip.late, trip.held, trip.seen, trip.since, trip.why = nil, stays and trip.held or nil, nil, nil, nil
     if known then known.held = nil end
     clear_alert(trip)
   end
@@ -290,7 +291,7 @@ function trips.watch(id)
   trip.why = (why ~= "no-fuel" or game.tick > trip.since) and why or nil
   -- What moves then ends the alert, but the train is still in the way until it leaves.
   local held = late and train.station or trip.held
-  if held and not (held.valid and (train.station == held or (train.manual_mode and train.speed == 0))) then held = nil end
+  if held and not (held.valid and (train.station == held or trains.is_at(train, held))) then held = nil end
   if late ~= trip.late or held ~= trip.held then
     trip.late, trip.held = late, held
     if known then known.held = nil end

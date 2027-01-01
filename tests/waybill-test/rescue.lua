@@ -125,6 +125,40 @@ return function(test)
     end
   end
 
+  -- The player switches a train to manual mode while it loads. In one case it has waited there for too long before.
+  cases[#cases + 1] = function()
+    local late, manual = iron(4000, 1000), iron(4000, 1000)
+    local function held() return hook("call", "trips", "held", late.top) end
+    return function()
+      once("late", stage(late.train) == "loading", function() second(late, 34) end)
+      if later("late", 2000) then ask(late, 2000, 1000) end
+      if later("late", 2300) then
+        same("a train that waits too long keeps others away", { held(), trip(late.second) }, { late.train.id, nil })
+        late.train.manual_mode = true
+      end
+      if later("late", 2700) then
+        same("also in manual mode", { at(late.train, late.top), held(), trip(late.second) }, { true, late.train.id, nil })
+        late.train.manual_mode = false
+      end
+      if later("late", 3000) then
+        same("and in automatic mode again", { stage(late.train), held(), trip(late.second) }, { "loading", late.train.id, nil })
+        late.train.insert({ name = "iron-plate", count = 1000 })
+      end
+      if later("late", 3200) then same("until it leaves", { stage(late.train), held() }, { "bring" }) end
+
+      once("by hand", stage(manual.train) == "loading", function()
+        second(manual, 34)
+        manual.train.manual_mode = true
+        ask(manual, 2000, 1000)
+      end)
+      if later("by hand", 500) then
+        same("no train is sent to a station where one on a trip stands in manual mode", { at(manual.train, manual.top), trip(manual.second) }, { true, nil })
+        manual.train.manual_mode = false
+      end
+      if later("by hand", 1000) then same("in automatic mode, another one can come", trip(manual.second) ~= nil, true) end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then
