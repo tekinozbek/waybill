@@ -1106,6 +1106,10 @@ local function panel_run(tick)
   choose(2, "way", 2)
   pick("iron-plate", 2)
   same("both lines say what is wrong", { message(1), message(2) }, { "waybill.both-ways", "waybill.both-ways" })
+  tick_box(true, "buffer")
+  same("a buffer may do both", { settings_of().buffer, find("buffer").state, message(1) ~= "waybill.both-ways", message(2) ~= "waybill.both-ways" }, { true, true, true, true })
+  tick_box(false, "buffer")
+  same("the setting is off again", { settings_of().buffer, message(1) }, { nil, "waybill.both-ways" })
   choose(4, "way", 2)
   same("all stock has no item", { settings_of().lines[2].whole, settings_of().lines[2].item }, { true })
   same("the first line is fine again, only its wire is missing", { message(1), key(right().trouble.caption[2]) }, { "fine", "waybill.no-wire" })
@@ -1260,7 +1264,7 @@ local function panel_run(tick)
 end
 
 local test = { same = same, hook = hook, say = say, schedule_of = schedule_of, bars = bars, finish = finish }
-local RUNS = { save = save_run, trips = trips_run, depots = depots_run, panel = panel_run, changes = changes(test), speed = speed(test), rules = rules(test), choices = choices(test), points = points(test), goods = goods(test), alerts = alerted(test), copies = copies(test), edges = edges(test), mishaps = mishaps(test), twists = twists(test), waiting = waiting(test), parked = parked(test), exact = exact(test), stalled = stalled(test), strays = strays(test), rescue = rescue(test), fleet = fleet(test) }
+local RUNS = { save = save_run, trips = trips_run, depots = depots_run, panel = panel_run, changes = changes(test), speed = speed(test), rules = rules(test), choices = choices(test), points = points(test), goods = goods(test), alerts = alerted(test), copies = copies(test), edges = edges(test), mishaps = mishaps(test), twists = twists(test), waiting = waiting(test), parked = parked(test), exact = exact(test), stalled = stalled(test), strays = strays(test), rescue = rescue(test), fleet = fleet(test), stores = fleet(test, true) }
 
 script.on_event(defines.events.on_tick, function(event)
   storage.start = storage.start or event.tick

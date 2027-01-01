@@ -44,6 +44,20 @@ A stop can have one **Request by wire** line and one **Provide by wire** line.
 Each wire can carry many items. Select both **R** and **G** for stock to add
 the two counts. A negative number never means a request.
 
+### Buffers
+
+A station can't request and provide the same item on the same network, because trains
+could carry it in circles. Turn on **Buffer** for a stop that should store items for other
+stations, such as a central warehouse.
+
+- A buffer gets its trains after all other stations, whatever its priority is. It also
+  leaves the items alone that another station is still waiting for.
+- Buffers never send anything to each other.
+
+Inserters that unload a train would also take the items back that another train loads there.
+So build two stops for a warehouse and connect both to the same chests. One requests
+the items, the other provides them. Turn on **Buffer** at both.
+
 ## How much does a train bring?
 
 For amounts you type, trains bring full stacks. Leave **Smallest load** blank

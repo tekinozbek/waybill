@@ -53,7 +53,7 @@ function copies.pack(entity)
     lines[i] = new
   end
   return {
-    kind = stop.kind, unused = unused or nil, size = stop.size, length = stop.length, networks = names_of(entity.force, stop.networks), lines = lines,
+    kind = stop.kind, buffer = stop.buffer, unused = unused or nil, size = stop.size, length = stop.length, networks = names_of(entity.force, stop.networks), lines = lines,
     wired = points.wired(stop),
   }
 end
@@ -81,6 +81,7 @@ function copies.unpack(entity, data, alone)
   if type(data.size) == "string" and data.size:find("^[LCF]+$") and #data.size <= stops.MAX_SIZE then stop.size = data.size end
   local length = tonumber(data.length)
   stop.length = length and length % 1 == 0 and length >= 1 and length <= stops.MAX_SIZE and length or #stop.size
+  stop.buffer = data.buffer == true or nil
   local before = {}
   for i, line in ipairs(stop.lines) do before[i] = line end
   stop.networks, stop.lines, stop.next_line = ids_of(force, data.networks), {}, 1

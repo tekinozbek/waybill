@@ -29,7 +29,7 @@ local function alert(record, on)
   end
 end
 
--- The stations that can take this load: the highest priority first, then the nearest.
+-- The stations that can take this load: the highest priority first, then the nearest. Buffers are last.
 local function places_for(record, load)
   local list, front, facts = {}, record.train.front_stock, trains.facts(record)
   local ids, at = trains.settings(record).networks, front.position
@@ -40,13 +40,14 @@ local function places_for(record, load)
       and trains.is_new_way(trains.no_way_since(record, unit)) and entity.connected_rail and not trains.is_closed(entity) and trains.fits(facts, stop) then
       if not trips.held(entity) and (errands.in_the_way(entity) or record.id) == record.id and trips.free_places(entity) > 0 and dispatch.takes(stop, load, ids) then
         list[#list + 1] = {
-          entity = entity, unit = unit, priority = entity.train_stop_priority,
+          entity = entity, unit = unit, buffer = stop.buffer or false, priority = entity.train_stop_priority,
           distance = math.abs(at.x - entity.position.x) + math.abs(at.y - entity.position.y),
         }
       end
     end
   end
   table.sort(list, function(a, b)
+    if a.buffer ~= b.buffer then return b.buffer end
     if a.priority ~= b.priority then return a.priority > b.priority end
     return a.distance < b.distance or (a.distance == b.distance and a.unit < b.unit)
   end)

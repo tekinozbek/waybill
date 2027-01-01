@@ -246,6 +246,9 @@ local function draw_left(left, stop, open)
   mode.add({ type = "drop-down", name = "choice", items = items, selected_index = selected, tags = tags("kind") }).style.width = LEFT - 24
   parts.text(mode, "about", LEFT - 24, { "waybill.about-" .. (stop and stop.kind or stops.has_unused(open.stop) and "none-kept" or "none") })
   if not stop then return end
+  if stop.kind == "station" then
+    mode.add({ type = "checkbox", name = "buffer", state = stop.buffer == true, caption = { "waybill.buffer" }, tooltip = { "waybill.buffer-tip" }, tags = tags("buffer") })
+  end
 
   local nets, header = parts.section(left, "nets", { "waybill.networks" })
   network_row.add(nets, open.stop.force, stop.networks, "stop", open, tags_of_stop, LEFT - 24, header)
@@ -373,6 +376,7 @@ end
 local actions = {}
 
 function actions.kind(entity, _, _, element) stops.set_kind(entity, stops.KINDS[element.selected_index - 1]) end
+function actions.buffer(_, stop, _, element) stop.buffer = element.state or nil end
 function actions.add(_, stop) stops.add_line(stop) end
 function actions.remove(_, stop, line) stops.remove_line(stop, line.id) end
 function actions.place(_, stop, _, _, _, index, button)

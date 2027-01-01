@@ -4,6 +4,8 @@
 --   size:  the train it is built for, counted from the stop: L locomotive, C cargo wagon, F fluid wagon
 --   length: how many cars the longest train for a depot can have
 --   networks: the ids of its networks, see networks.lua
+--   buffer: true if this station stores items for others. It may request and provide the same item, it chooses its trains
+--     last, and no other buffer sends anything to it.
 --   lines: what a station requests and provides, in order. Each line has:
 --     id        a number that never changes
 --     way       "request" or "provide"

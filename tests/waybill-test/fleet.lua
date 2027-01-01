@@ -3,7 +3,8 @@ local T = require("trips")
 local NORTH, EAST, SOUTH, WEST = defines.direction.north, defines.direction.east, defines.direction.south, defines.direction.west
 local RED = defines.wire_connector_id.circuit_red
 
-return function(test)
+-- The ground has no room for all tracks, so there are two runs. "stores" has the cleanup stops and the buffers.
+return function(test, stores)
   local hook, same, say = test.hook, test.same, test.say
   local cases, tracks = {}, 0
   local function trip(train) return hook("trip", train) end
@@ -318,6 +319,7 @@ return function(test)
     end
   end
 
+  local first_store = #cases + 1
   -- Cargo that no station takes goes to a cleanup stop.
   local function unload(train, stop)
     if train.station ~= stop then return end
@@ -413,14 +415,93 @@ return function(test)
     end
   end
 
+  local function line_of(way, room, more)
+    local line = { way = way, item = "iron-plate", room = room }
+    for key, value in pairs(more or {}) do line[key] = value end
+    return line
+  end
+  -- Buffers don't send anything to each other, but they do to other stations.
+  cases[#cases + 1] = function()
+    local track = T.track(next_track_index())
+    track.top_chest.insert({ name = "iron-plate", count = 2000 })
+    T.lines(track, "top", { line_of("provide"), line_of("request", 2000) })
+    T.lines(track, "bottom", { line_of("request", 1000), line_of("provide") })
+    return function(tick)
+      if tick == 200 then
+        same("without the setting, both ways are a mistake", { hook("stop", track.top).lines[1].status, hook("stop", track.bottom).lines[1].status, trip(track.train) }, {})
+        hook("set", track.top, { buffer = true })
+        hook("set", track.bottom, { buffer = true })
+      end
+      if tick == 500 then
+        same("buffers don't supply each other", { say(track.bottom), say(track.top, 2), trip(track.train) }, { "waiting waybill.only-buffers", "fine waybill.enough" })
+        same("a blueprint keeps the setting", hook("call", "copies", "pack", track.bottom).buffer, true)
+        T.lines(track, "bottom", { line_of("request", 1000) })
+        hook("call", "stops", "set_kind", track.bottom, "station")
+        hook("call", "copies", "unpack", track.bottom, { kind = "station", size = "LCCL", networks = {}, lines = { { way = "request", item = "iron-plate", typed = { room = "1000" }, stock = { red = true }, networks = { "Track " .. (track.x - 1) / 20 } } } })
+      end
+      if tick == 900 then same("but they do to a station", { hook("stop", track.bottom).buffer, trip(track.train) and trip(track.train).from == track.top }, { nil, true }) end
+    end
+  end
+  -- All stock of a buffer counts, also what it requests itself.
+  cases[#cases + 1] = function()
+    local track = next_track()
+    track.top_chest.insert({ name = "iron-plate", count = 500 })
+    hook("set", track.top, { buffer = true })
+    T.lines(track, "top", { { way = "provide", whole = true }, line_of("request", 2000) })
+    return function(tick)
+      if tick == 300 then same("a buffer provides what it requests, also by wire", hook("stop", track.top).lines[1].items, { ["iron-plate"] = 500 }) end
+    end
+  end
+  -- A buffer is filled last, although its priority is higher. The provider has enough for both, or for none of them.
+  for _, enough in pairs({ true, false }) do
+    cases[#cases + 1] = function()
+      local track = next_track()
+      local buffer = stop_at("Buffer " .. track.x, "station", track.x - 2, 21, SOUTH, { [track.network] = true })
+      chest_at(buffer, -1.5, 0).insert({ name = "iron-plate", count = 2400 })
+      buffer.train_stop_priority = 90
+      hook("set", buffer, { buffer = true, lines = { { id = 1, way = "request", item = "iron-plate", room = 8000, hold = 0, smallest = 1000 } } })
+      track.top_chest.insert({ name = "iron-plate", count = enough and 4800 or 2000 })
+      track.bottom_chest.insert({ name = "iron-plate", count = 2400 })
+      T.lines(track, "top", { line_of("provide") })
+      T.lines(track, "bottom", { line_of("request", 8000) })
+      local train = train_of(SHORT, track.x, 0, NORTH, { [track.network] = true })
+      return function(tick)
+        if tick == 200 then train.manual_mode = false end
+        if enough and tick == 500 then same("another station gets the train before the buffer", trip(train) and trip(train).to == track.bottom, true) end
+        if not enough and tick == 700 then
+          same("a buffer leaves what another station waits for", { trip(train), say(buffer) }, { nil, "waiting waybill.kept-for-others" })
+          track.top_chest.insert({ name = "iron-plate", count = 2400 })
+        end
+        if not enough and tick == 1000 then
+          same("so it collects there", trip(train) and trip(train).to == track.bottom, true)
+        end
+      end
+    end
+  end
+  -- The same provider, but the other station doesn't want it any more.
+  cases[#cases + 1] = function()
+    local track = next_track()
+    track.top_chest.insert({ name = "iron-plate", count = 2000 })
+    hook("set", track.bottom, { buffer = true })
+    T.lines(track, "top", { line_of("provide") })
+    T.lines(track, "bottom", { line_of("request", 8000, { smallest = 1000 }) })
+    local train = train_of(SHORT, track.x, 0, NORTH, { [track.network] = true })
+    train.manual_mode = false
+    return function(tick)
+      if tick == 500 then same("a buffer gets trains if nobody else waits", trip(train) and trip(train).to == track.bottom, true) end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then
       T.build_ground(true)
-      for i, case in ipairs(cases) do run[i] = case() end
+      for i, case in ipairs(cases) do
+        if (i >= first_store) == (stores or false) then run[#run + 1] = case() end
+      end
       return
     end
     for _, case in ipairs(run) do case(tick) end
-    if tick == 6000 then test.finish("fleet") end
+    if tick == 6000 then test.finish(stores and "stores" or "fleet") end
   end
 end

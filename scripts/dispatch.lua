@@ -3,6 +3,8 @@
 --   storage.providers        providers[item] = list of { stop = unit number, line = line id }, new in each round
 --   storage.wire_providers   the same list for the lines that provide by wire
 --   line.items               what a line that provides by wire has, as { [item] = amount }
+--   stop.short               the items that it provides, but has too little of for a station that waits for them in this round.
+--                            Buffers, which choose last, leave these alone
 --   stop.patience            until when a load of this stop waits for a train that is nearly free and much closer
 --   stop.waiting             since when a request of this stop has waited for a train
 -- A need is one item that a stop still wants:
@@ -40,6 +42,7 @@ end
 function dispatch.find_providers()
   local providers, by_wire = {}, {}
   for unit_number, stop in pairs(storage.stops) do
+    stop.short = nil
     for where, tick in pairs(stop.no_way or {}) do
       if trains.is_new_way(tick) then stop.no_way[where] = nil end
     end
@@ -72,11 +75,11 @@ local function line_of(stop, id)
 end
 
 -- The items that a line by wire leaves out, because another line of the stop is about them. Without this, a
--- stop could give away what it asks for. Gives { [item] = the way of the other line }.
+-- stop could give away what it asks for. That is what a buffer is for, so there, only lines of the same way count. Gives { [item] = the way of the other line }.
 local function left_out(stop, line)
   local items, mine = {}, networks.of(stop, line)
   for _, other in ipairs(stop.lines) do
-    if other ~= line and (networks.meet(mine, networks.of(stop, other)) or (line.way == "request" and other.way == "request")) then
+    if other ~= line and not (stop.buffer and other.way ~= line.way) and (networks.meet(mine, networks.of(stop, other)) or (line.way == "request" and other.way == "request")) then
       if other.item and not other.whole then
         items[other.item] = items[other.item] == "provide" and "provide" or other.way
       elseif line.way == "provide" and other.whole and other.way == "request" then
@@ -182,7 +185,9 @@ local function look_at_requests(stop)
 end
 
 -- The stations that have something for these needs: { stop, places = free places by its train limit,
--- gives = { [need] = list of { line, amount, networks, trouble, shared = true if the stop has the same stock } } }.
+-- gives = { [need] = list of { line, amount, networks, trouble, shared = true if the stop has the same stock,
+-- kept = true if another station waits for it } } }. A buffer gets nothing from other buffers, or else trains could carry
+-- the same goods in circles.
 local function find_providers_for(stop, needs)
   local list, by_stop, trouble = {}, {}, {}
   local force, surface = stop.entity.force, stop.entity.surface
@@ -195,6 +200,10 @@ local function find_providers_for(stop, needs)
     if line.whole and not (line.items and line.items[need.item]) or not line.whole and line.item ~= need.item then return end
     local theirs = networks.of(from, line)
     if not networks.meet(networks.of(stop, need.line), theirs) then return end
+    if stop.buffer and from.buffer then
+      need.buffer = from.entity.backer_name
+      return
+    end
     local provider = by_stop[entry.stop]
     if not provider then
       provider = { stop = from, places = trips.free_places(from.entity), held = trips.held(from.entity), idle = errands.occupant(from.entity), in_the_way = { errands.in_the_way(from.entity) }, gives = {} }
@@ -207,8 +216,9 @@ local function find_providers_for(stop, needs)
     provider.gives[need] = provider.gives[need] or {}
     local amount, mistake = 0, false
     local shared = wires.same_stock(from, line, stop, need.line, need.item)
-    if not trouble[line] and not shared and not provider.closed then amount, mistake = to_give(from, line, need.item) end
-    table.insert(provider.gives[need], { line = line, networks = theirs, trouble = trouble[line] or mistake, shared = shared, amount = amount })
+    local kept = stop.buffer and from.short and from.short[need.item]
+    if not trouble[line] and not shared and not provider.closed and not kept then amount, mistake = to_give(from, line, need.item) end
+    table.insert(provider.gives[need], { line = line, networks = theirs, trouble = trouble[line] or mistake, shared = shared, kept = kept, amount = amount })
   end
   for _, need in ipairs(needs) do
     for _, entry in ipairs(storage.providers[need.item] or {}) do add(need, entry) end
@@ -269,6 +279,11 @@ local function why_not(stop, need, provider, given, free, any_train)
     return why
   end
   if given.shared then return reason(1, "waiting", "waybill.same-stock", name) end
+  if given.kept then
+    local why = reason(5, "waiting", "waybill.kept-for-others", name)
+    why.normal = true
+    return why
+  end
   if provider.held then return reason(1, "waiting", "waybill.stop-held", provider.held, name) end
   local mine, theirs = networks.of(stop, need.line), given.networks
   local serves, fits, other = false, false, nil
@@ -545,6 +560,7 @@ end
 
 -- If nobody on these networks provides the item, somebody on another network may.
 local function nobody_provides(stop, need)
+  if need.buffer then return reason(0, "waiting", "waybill.only-buffers", need.buffer, goods.name(need.item)) end
   local item, force = need.item, stop.entity.force
   local mine = networks.of(stop, need.line)
   if not next(mine) then return reason(0, "waiting", "waybill.nobody-provides", goods.name(item)) end
@@ -652,7 +668,18 @@ local function send(stop, needs)
         -- It isn't its turn yet, whatever the trains do.
         if why.step == 6 and small_coming and need.wire and not need.smallest then why = reason(6, "fine", "waybill.small-coming") end
         because(need, why)
+        if why.step == 5 then
+          need.low = need.low or {}
+          need.low[#need.low + 1] = provider.stop
+        end
       end
+    end
+  end
+  for _, need in ipairs(needs) do
+    -- Nobody else has enough of it, so it has to collect there.
+    for _, from in ipairs(not stop.buffer and need.why and need.why.step == 5 and need.low or {}) do
+      from.short = from.short or {}
+      from.short[need.item] = true
     end
   end
 

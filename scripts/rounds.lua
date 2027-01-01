@@ -29,17 +29,18 @@ local function start(round, tick)
   dispatch.find_providers()
   for _, stop in pairs(storage.unused) do points.check(stop, true) end
   for id in pairs(storage.trains) do round.trains[#round.trains + 1] = id end
-  -- The highest priority chooses its trains first, then the stop that has waited longest. The queue is worked
+  -- The highest priority chooses its trains first, then the stop that has waited longest. Buffers are last. The queue is worked
   -- off from its end.
   local order = {}
   for unit_number, stop in pairs(storage.stops) do
     if stop.entity.valid then
       round.queue[#round.queue + 1] = unit_number
-      order[unit_number] = { priority = stop.entity.train_stop_priority, waiting = stop.waiting or math.huge }
+      order[unit_number] = { priority = stop.entity.train_stop_priority, waiting = stop.waiting or math.huge, buffer = stop.buffer or false }
     end
   end
   table.sort(round.queue, function(a, b)
     local one, two = order[a], order[b]
+    if one.buffer ~= two.buffer then return one.buffer end
     if one.priority ~= two.priority then return one.priority < two.priority end
     if one.waiting ~= two.waiting then return one.waiting > two.waiting end
     return a > b
