@@ -51,7 +51,8 @@ could carry it in circles. Set **Mode** to **Buffer** for a stop that should sto
 other stations, such as a central warehouse. It has the same lines and settings as a station.
 
 - A buffer gets its trains after all other stations, whatever its priority is. It also
-  leaves the items alone that another station is still waiting for.
+  leaves the items alone that another station is still waiting for, even if no train can get to
+  that station because another one is in the way.
 - Buffers never send anything to each other.
 
 One stop is enough for a warehouse. Add a **Request** and a **Provide** line for the item,

@@ -65,7 +65,8 @@ These were decided with the owner. Don't change them without asking.
   A stop gets one small load for its wire at a time.
 - A station that requests and provides the same item on the same network is a mistake, unless it is a buffer. That is a
   mode of its own, with the lines and settings of a station. Buffers choose their trains last, leave what another station waits for, and never supply
-  each other.
+  each other. That counts for all that a station still wants, also if a train is in its way, and once for a stock that
+  several stops provide.
 - The mod follows the priority and the train limit in the game's own train stop window.
 - Everything is on all networks until the player limits it. No network means all, never none.
 - Trains in a train group share their networks. The lines of a stop follow the networks of the stop,
@@ -138,8 +139,9 @@ turned off (`tests/waybill-test/exact.lua`), and one checks trains that have no 
 (`tests/waybill-test/stalled.lua`). One checks trains that a player sends somewhere
 else or drives by hand (`tests/waybill-test/strays.lua`). One checks what goes wrong at a bad moment, such as a rail
 that is gone, no fuel or an upgraded wagon (`tests/waybill-test/rescue.lua`). One checks how trains are used well: which
-train goes, when idle trains refuel and where they wait, and one checks cleanup stops and buffers (both in
-`tests/waybill-test/fleet.lua`). One checks blueprints, copy and paste, and stops that are destroyed and
+train goes, when idle trains refuel and where they wait. One checks cleanup stops and buffers. One checks stops and trains that share something, such as a
+provider, a depot or a fuel stop. One checks buffers that leave things for stations, and loads that wait for a train that is
+nearly free (all four in `tests/waybill-test/fleet.lua`). One checks blueprints, copy and paste, and stops that are destroyed and
 built again (`tests/waybill-test/copies.lua`). One checks a player's own interrupts and trains, turns between stops, and unusual numbers
 on wires (`tests/waybill-test/edges.lua`). One uses the panels as a player would, on `tests/player.zip`, an empty
 map that has one. It also measures the overview with 300 rows. After the other tests, the speed test

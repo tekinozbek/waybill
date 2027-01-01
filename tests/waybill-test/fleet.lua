@@ -3,8 +3,8 @@ local T = require("trips")
 local NORTH, EAST, SOUTH, WEST = defines.direction.north, defines.direction.east, defines.direction.south, defines.direction.west
 local RED = defines.wire_connector_id.circuit_red
 
--- The ground has no room for all tracks, so there are three runs. "stores" has the cleanup stops and the buffers, and "fair"
--- has stops and trains that share something.
+-- The ground has no room for all tracks, so there are four runs. "stores" has the cleanup stops and the buffers, "fair" has
+-- stops and trains that share something, and "waits" has stations that wait while a buffer or another train could go.
 return function(test, part)
   local hook, same, say = test.hook, test.same, test.say
   local cases, tracks = {}, 0
@@ -661,6 +661,74 @@ return function(test, part)
     end
   end
 
+  local first_waits = #cases + 1
+  -- A buffer leaves what a station waits for. "trains" are at these places. Each of them should go to a station or stay.
+  local function leaves(name, amounts, more)
+    cases[#cases + 1] = function()
+      local track = next_track()
+      local ids = { [track.network] = true }
+      for i, one in ipairs(amounts) do
+        local chest = i == 1 and track.top_chest or put("steel-chest", track.top.position.x + 0.5 + i, track.top.position.y)
+        if i > 1 then chest.get_wire_connector(RED, true).connect_to(track.top_chest.get_wire_connector(RED, true)) end
+        chest.insert(one)
+      end
+      local buffer = stop_at("Buffer " .. track.x, "buffer", track.x - 2, 21, SOUTH, ids, "LCL")
+      chest_at(buffer, -1.5, 0)
+      local asks = {}
+      for i, item in ipairs(more.buffer or { "iron-plate" }) do asks[i] = { id = i, way = "request", item = item, room = more.room or 4000, hold = 0, smallest = 1000 } end
+      hook("set", buffer, { lines = asks })
+      T.lines(track, "top", { { way = "provide", item = "iron-plate" }, { way = "provide", item = "copper-plate" } })
+      T.lines(track, "bottom", more.wants)
+      if more.prepare then more.prepare(track, ids) end
+      local list = {}
+      for i, y in ipairs(more.trains) do list[i] = train_of(SHORT, track.x, y, NORTH, ids) end
+      return function(tick)
+        if tick == 200 then for _, train in pairs(list) do train.manual_mode = false end end
+        if tick ~= 600 then return end
+        local went = { station = 0, buffer = 0 }
+        for _, train in pairs(list) do
+          local now = trip(train)
+          if now then
+            local where = now.to == buffer and "buffer" or "station"
+            went[where] = went[where] + 1
+          end
+        end
+        same("a buffer leaves what a station waits for: " .. name, { went.station, went.buffer, more.says and say(buffer) }, { more.station, more.goes or 0, more.says })
+      end
+    end
+  end
+  local KEPT = "waiting waybill.kept-for-others"
+  local function iron_of(count) return { name = "iron-plate", count = count } end
+  local function wants(room, smallest) return { { way = "request", item = "iron-plate", room = room, smallest = smallest } } end
+  leaves("more than three loads", { iron_of(4000), iron_of(4000), iron_of(4000), iron_of(4000) }, { wants = wants(16000), trains = { -50, -28, -6, 16, 38 }, station = 4, room = 8000 })
+  local many = {}
+  for i, item in ipairs({ "iron-plate", "copper-plate", "steel-plate", "coal", "stone", "wood", "iron-ore", "copper-ore", "sulfur", "plastic-bar", "stone-brick", "iron-gear-wheel" }) do
+    many[i] = { way = "request", item = item, room = 4000 }
+  end
+  leaves("many items", { iron_of(4000), { name = "copper-plate", count = 4000 } }, { wants = many, trains = { -20, 30 }, station = 2, buffer = { "copper-plate", "iron-plate" } })
+  -- Another stop provides the same iron.
+  local function twin(track, ids)
+    local stop = stop_at("Twin " .. track.x, "station", track.x + 2, -25, NORTH, ids, "LCL")
+    stop.get_wire_connector(RED, true).connect_to(track.top_chest.get_wire_connector(RED, true), false, defines.wire_origin.script)
+    hook("set", stop, { lines = { { id = 1, way = "provide", item = "iron-plate", room = 0, hold = 0 } } })
+  end
+  -- A train without a trip that the player has parked at the station.
+  local function park(track, ids) train_of(SHORT, track.x, 57, SOUTH, ids) end
+  local function both(track, ids) twin(track, ids) park(track, ids) end
+  leaves("a stock with two stops", { iron_of(4000), iron_of(4000) }, { wants = wants(8000), trains = { -5 }, prepare = twin, station = 1, says = KEPT })
+  leaves("a train in the way", { iron_of(4000) }, { wants = wants(4000, 1000), trains = { 0 }, prepare = park, station = 0, says = KEPT })
+  leaves("a train in the way and two stops", { iron_of(4000) }, { wants = wants(4000, 1000), trains = { 0 }, prepare = both, station = 0, says = KEPT })
+  -- There is more than the station wants, and it only counts once.
+  leaves("but it gets the rest", { iron_of(4000), iron_of(4000) }, { wants = wants(4000, 1000), trains = { 0 }, prepare = both, station = 0, goes = 1 })
+  -- The first provider has too little for a train, so the station gets all of it from the other one.
+  leaves("the provider that has enough", { iron_of(900) }, { wants = wants(4000), trains = { 0 }, station = 0, prepare = function(track, ids)
+    park(track, ids)
+    track.top.train_stop_priority = 90
+    local stop = stop_at("Enough " .. track.x, "station", track.x + 2, -25, NORTH, ids, "LCL")
+    chest_at(stop, 1.5, 0).insert({ name = "iron-plate", count = 4400 })
+    hook("set", stop, { lines = { { id = 1, way = "provide", item = "iron-plate", room = 0, hold = 0 } } })
+  end })
+
   -- What a player sends with a bug report, after all of that.
   local function check_debug_file()
     local text = hook("call", "debug_file", "text")
@@ -693,7 +761,7 @@ return function(test, part)
     if tick == 1 then
       T.build_ground(true)
       for i, case in ipairs(cases) do
-        if part == (i >= first_fair and "fair" or i >= first_store and "stores" or "fleet") then run[#run + 1] = case() end
+        if part == (i >= first_waits and "waits" or i >= first_fair and "fair" or i >= first_store and "stores" or "fleet") then run[#run + 1] = case() end
       end
       return
     end

@@ -2,6 +2,6 @@
 for _, stops in pairs({ storage.stops or {}, storage.unused or {} }) do
   for _, stop in pairs(stops) do
     if stop.buffer and stop.kind == "station" then stop.kind = "buffer" end
-    stop.buffer = nil
+    stop.buffer, stop.short = nil, nil
   end
 end
