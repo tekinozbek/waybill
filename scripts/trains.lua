@@ -745,6 +745,12 @@ function trains.remember_way(owner, key, works)
   return works
 end
 
+-- If a stop is gone, but Waybill hasn't heard yet why. When it was upgraded, a new one comes in the same tick, see
+-- stops.replace. Until then, what goes there must not end.
+function trains.is_replaced(entity, unit)
+  return not entity.valid and unit ~= nil and (storage.stops[unit] or storage.unused[unit]) ~= nil
+end
+
 -- If a circuit or a script has turned a stop off.
 local CLOSED = {
   [defines.entity_status.disabled] = true, [defines.entity_status.disabled_by_control_behavior] = true,

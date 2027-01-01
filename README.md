@@ -256,7 +256,8 @@ If you remove a stop and use undo, its settings come back too. The wires on its 
 points don't.
 
 If a stop is destroyed and your robots build it again, its settings and wires
-come back. This also works for a stop that is set to **Not used**.
+come back. This also works for a stop that is set to **Not used**. If you upgrade a stop, it keeps
+all of them, and trains on their way still come.
 
 ## When something goes wrong
 

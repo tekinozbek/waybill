@@ -172,7 +172,12 @@ function copies.built(entity, tags)
     points.add_loose(entity, type(all[TAG]) == "table" and all[TAG].turned == true)
     return false
   end
-  return tags ~= nil and copies.unpack(entity, tags[TAG])
+  local old = entity.type == "train-stop" and stops.replace(entity)
+  if old then
+    trips.replace_stop(old, entity.unit_number, entity)
+    errands.replace_stop(old, entity.unit_number, entity)
+  end
+  return tags ~= nil and copies.unpack(entity, tags[TAG]) or old ~= nil and old ~= false
 end
 
 -- A player is about to copy the settings of one entity to another. The game tells this and the end of it in the same tick.

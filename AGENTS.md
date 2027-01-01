@@ -74,6 +74,7 @@ These were decided with the owner. Don't change them without asking.
   another one, also after its trip has ended early.
 - Settings that are copied from a train or wagon never have what Waybill added for a trip: no temporary stops, no blocked
   slots. What the other one does goes on.
+- A stop that is upgraded is still the same stop, with its settings, wire points, trips and errands.
 - A player's own stop in the schedule ends any errand, also at a fuel stop or a cleanup stop.
 - The mod follows the priority and the train limit in the game's own train stop window.
 - Everything is on all networks until the player limits it. No network means all, never none.

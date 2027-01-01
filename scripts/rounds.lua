@@ -3,6 +3,7 @@
 --   storage.round = { queue = unit numbers of the stops still to do, trains = ids of the trains still to do,
 --     tick = when it started }
 local wires = require("scripts.wires")
+local stops = require("scripts.stops")
 local trains = require("scripts.trains")
 local trips = require("scripts.trips")
 local errands = require("scripts.errands")
@@ -71,6 +72,7 @@ local function work(event)
   for _ = 1, EACH_TICK do
     local stop = storage.stops[table.remove(round.queue) or 0]
     if stop and stop.entity.valid then
+      stops.note_place(stop)
       wires.check(stop)
       points.check(stop)
       errands.notice(stop.entity)

@@ -1,5 +1,6 @@
 -- The Waybill settings of train stops. A stop that Waybill doesn't use has no entry in storage.stops. If it had
 -- settings before, they wait in storage.unused.
+--   at:    where it stands, as { surface, x, y }, to find the new one when it is upgraded
 --   kind:  "station", "buffer", "depot", "fuel" or "cleanup", see kinds.lua. A buffer is a station that stores items for
 --     others. It may request and provide the same item, it chooses its trains last, and no other buffer sends anything to it.
 --   size:  the train it is built for, counted from the stop: L locomotive, C cargo wagon, F fluid wagon,
@@ -30,9 +31,37 @@ local stops = {}
 stops.MAX_SIZE = 30
 local NEXT_PLACE = { L = "C", C = "F", F = "*", ["*"] = "L" }
 
+-- A script can move a stop.
+function stops.note_place(stop)
+  local at, position = stop.at or {}, stop.entity.position
+  at.surface, at.x, at.y = stop.entity.surface_index, position.x, position.y
+  stop.at = at
+end
+
 function stops.init()
   storage.stops = storage.stops or {}
   storage.unused = storage.unused or {}
+  for _, list in pairs({ storage.stops, storage.unused }) do
+    for _, stop in pairs(list) do if stop.entity.valid then stops.note_place(stop) end end
+  end
+end
+
+-- An upgrade destroys the old stop and makes a new one in its place, in the same tick. The new one gets the settings and the
+-- wire points. Gives the unit number of the old one, or nil if this isn't an upgrade.
+function stops.replace(entity)
+  local surface, position, new = entity.surface_index, entity.position, entity.unit_number
+  for _, list in pairs({ storage.stops, storage.unused }) do
+    for old, stop in pairs(list) do
+      local at = not stop.entity.valid and stop.at
+      if at and at.surface == surface and math.abs(at.x - position.x) + math.abs(at.y - position.y) < 0.1 and not stops.find(entity) then
+        history.add("stop %s: was upgraded", history.stop(entity))
+        script.register_on_object_destroyed(entity)
+        list[old], list[new] = nil, stop
+        stop.entity, stop.visitor, stop.track = entity, nil, nil
+        return old
+      end
+    end
+  end
 end
 
 function stops.get(entity) return storage.stops[entity.unit_number] end
@@ -56,6 +85,7 @@ function stops.set_kind(entity, kind)
     if stop then
       wires.forget(stop)
       points.check(stop, true)
+      stops.note_place(stop)
       storage.stops[entity.unit_number], storage.unused[entity.unit_number] = nil, stop
     end
   elseif stop then
@@ -67,7 +97,9 @@ function stops.set_kind(entity, kind)
     stops.set_kind(entity, kind)
   else
     script.register_on_object_destroyed(entity)
-    storage.stops[entity.unit_number] = { entity = entity, kind = kind, size = "LCC", length = 3, networks = {}, lines = {}, next_line = 1 }
+    local new = { entity = entity, kind = kind, size = "LCC", length = 3, networks = {}, lines = {}, next_line = 1 }
+    stops.note_place(new)
+    storage.stops[entity.unit_number] = new
   end
 end
 

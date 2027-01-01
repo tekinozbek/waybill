@@ -4,6 +4,7 @@
 --     from_name, to_name  their names when the trip began, as they are in the schedule
 --     load              list of { item, amount, line = the id of the line that provides it, from_wires and to_wires
 --                       = the wires with the stock of this item at both stops, as { red = true } }
+--     from_unit, to_unit  the unit numbers of the stops
 --     small             true if it is a small load for a request by wire
 --     stage             "pick-up", "loading", "bring" or "unloading"
 --     from_rail, to_rail  the rails at the stops, as they are in the schedule
@@ -163,7 +164,7 @@ function trips.start(train, from, to, load, small)
   local bars, wagons = trains.block_slots(train, load)
   local trip = {
     train = train, from = from, to = to, from_name = from.backer_name, to_name = to.backer_name,
-    from_rail = from.connected_rail, to_rail = to.connected_rail, load = load, small = small, stage = "pick-up",
+    from_unit = from.unit_number, to_unit = to.unit_number, from_rail = from.connected_rail, to_rail = to.connected_rail, load = load, small = small, stage = "pick-up",
     bars = bars, wagons = wagons, buffer = is_buffer(from),
   }
   storage.trips[train.id] = trip
@@ -182,7 +183,7 @@ function trips.deliver(train, to, load, buffer)
   errands.drop(train.id)
   local trip = {
     train = train, from = to, to = to, from_name = to.backer_name, to_name = to.backer_name,
-    from_rail = to.connected_rail, to_rail = to.connected_rail, load = load, stage = "bring", buffer = buffer,
+    from_unit = to.unit_number, to_unit = to.unit_number, from_rail = to.connected_rail, to_rail = to.connected_rail, load = load, stage = "bring", buffer = buffer,
   }
   history.add("train %d: brings %s to %s", train.id, plain(load), history.stop(to))
   storage.trips[train.id] = trip
@@ -241,6 +242,9 @@ function trips.follow(id)
   if not train.valid then return finish(id, trip) end
   local left, parts = {}, parts_of(train, trip)
   for _, is in pairs(parts) do left[is] = true end
+  trip.from_unit = trip.from_unit or trip.from.valid and trip.from.unit_number or nil
+  trip.to_unit = trip.to_unit or trip.to.valid and trip.to.unit_number or nil
+  if trains.is_replaced(trip.to, trip.to_unit) or (left.load and trains.is_replaced(trip.from, trip.from_unit)) then return end
   if not trip.to.valid or (left.load and not trip.from.valid) then
     local gone, locomotive = trip.to.valid and trip.from_name or trip.to_name, train.front_stock
     trips.cancel(id)
@@ -393,6 +397,28 @@ end
 function trips.renamed(entity)
   for id, trip in pairs(storage.trips) do
     if trip.from == entity or trip.to == entity then trips.follow(id) end
+  end
+end
+
+-- A stop was upgraded, so another entity takes its place. "old" and "new" are their unit numbers.
+function trips.replace_stop(old, new, entity)
+  for id, trip in pairs(storage.trips) do
+    local is = false
+    for _, way in pairs({ "from", "to" }) do
+      if trip[way .. "_unit"] == old then trip[way], trip[way .. "_unit"], is = entity, new, true end
+    end
+    if is then
+      trip.held = nil
+      known = known and {}
+      trips.follow(id)
+    end
+  end
+end
+
+-- A stop is gone. Its trips end.
+function trips.stop_gone()
+  for id, trip in pairs(storage.trips) do
+    if not (trip.from.valid and trip.to.valid) then trips.follow(id) end
   end
 end
 

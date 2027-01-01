@@ -254,10 +254,30 @@ local function start_again(id)
   if storage.trains[id] then storage.trains[id].resting = true end
 end
 
+-- A stop was upgraded, so another entity takes its place. "old" and "new" are their unit numbers.
+function errands.replace_stop(old, new, entity)
+  for id, errand in pairs(storage.errands) do
+    if errand.unit == old then
+      errand.stop, errand.unit = entity, new
+      errands.follow(id)
+    end
+  end
+  for id, unit in pairs(storage.kept_depots) do if unit == old then storage.kept_depots[id] = new end end
+  storage.fuel_wanted[new], storage.fuel_wanted[old] = storage.fuel_wanted[old], nil
+  storage.at[new], storage.at[old] = storage.at[old], nil
+  for _, record in pairs(storage.trains) do
+    if record.at == old then record.at = new end
+    if record.stuck_at == old then record.stuck_at = new end
+    if record.away and record.away.avoid == old then record.away.avoid = new end
+  end
+end
+
 function errands.follow(id)
   local errand = storage.errands[id]
   if not errand then return end
   if not errand.train.valid then storage.errands[id] = nil return end
+  errand.unit = errand.unit or errand.stop.valid and errand.stop.unit_number or nil
+  if trains.is_replaced(errand.stop, errand.unit) then return end
   local settings = errand.stop.valid and storage.stops[errand.stop.unit_number]
   if not settings or settings.kind ~= errand.kind then return errands.drop(id) end
   local rail = errand.stop.connected_rail
@@ -424,7 +444,7 @@ local function send(record, entity, kind, early, near)
   local train = record.train
   errands.drop(train.id)
   history.add("train %d: goes to the %s%s %s", train.id, kind, early and " early" or "", history.stop(entity))
-  storage.errands[train.id] = { train = train, stop = entity, name = entity.backer_name, rail = entity.connected_rail, kind = kind, early = early, near = near and near.unit }
+  storage.errands[train.id] = { train = train, stop = entity, unit = entity.unit_number, name = entity.backer_name, rail = entity.connected_rail, kind = kind, early = early, near = near and near.unit }
   -- At a depot it waits forever. Waiting for a full cargo ends at once if the player has blocked all slots.
   local index = (train.get_schedule().get_record_count() or 0) + 1
   local wait = kind == "fuel" and { type = "fuel_full" } or kind == "cleanup" and { type = "empty" } or { type = "time", ticks = FOREVER }

@@ -162,6 +162,70 @@ return function(test, part)
   end
 
   local first_upgrade = #cases + 1
+  -- Upgraded stops -------------------------------------------------------------------------------------
+
+  -- Without quality there is nothing to upgrade to, so a script does what the game would do.
+  local function upgrade(stop)
+    local data = { name = "train-stop", position = stop.position, direction = stop.direction, force = "player", create_build_effect_smoke = false }
+    local name, wires = stop.backer_name, {}
+    if prototypes.quality.rare then
+      stop.order_upgrade({ target = { name = "train-stop", quality = "rare" }, force = "player" })
+      stop.apply_upgrade()
+      local new = surface().find_entities_filtered({ type = "train-stop", position = data.position, radius = 0.5 })[1]
+      return assert(new and new ~= stop and new, "no upgrade")
+    end
+    for _, id in pairs({ defines.wire_connector_id.circuit_red, GREEN }) do
+      for _, wire in pairs(stop.get_wire_connector(id, true).real_connections) do wires[#wires + 1] = { id, wire.target } end
+    end
+    stop.destroy()
+    local new = surface().create_entity(data)
+    new.backer_name = name
+    for _, wire in pairs(wires) do new.get_wire_connector(wire[1], true).connect_to(wire[2]) end
+    hook("event", "script_raised_built", { entity = new })
+    return new
+  end
+  for _, one in pairs({ { "top", "pick-up" }, { "top", "loading" }, { "bottom", "pick-up" }, { "bottom", "bring" }, { "bottom", "unloading" } }) do
+    cases[#cases + 1] = function()
+      local name = table.concat(one, " ")
+      local track = iron(1000)
+      hook("points", track[one[1]])
+      local lamp = put("small-lamp", track.x + (one[1] == "top" and 4 or -4), track[one[1]].position.y + (one[1] == "top" and 10 or -10))
+      hook("stop", track[one[1]]).points[2].entity.get_wire_connector(GREEN, true).connect_to(lamp.get_wire_connector(GREEN, true))
+      local done
+      return function(tick)
+        T.work(track)
+        if not done and stage(track.train) == one[2] and (one[2] ~= "pick-up" or track.train.speed ~= 0) then
+          done = true
+          local new = upgrade(track[one[1]])
+          local stop = hook("stop", new)
+          same("an upgraded stop keeps its settings, " .. name, stop and { stop.kind, stop.size, #stop.lines }, { "station", "LCCL", 1 })
+          same("and its wires, " .. name, { lamp.get_wire_connector(GREEN, true).real_connection_count, stop and stop.points[2].entity.valid }, { 1, true })
+          track[one[1]] = new
+        end
+        if tick == 3000 then same("its settings stay, " .. name, { done, hook("stop", track[one[1]]) ~= nil }, { true, true }) end
+        if tick == 5900 then
+          same("the trip goes on, " .. name, { track.bottom_chest.get_item_count("iron-plate"), trip(track.train), records(track.train), track.train.manual_mode }, { 1000, nil, {}, false })
+        end
+      end
+    end
+  end
+  -- A depot with a train, and a stop that isn't used.
+  cases[#cases + 1] = function()
+    local track = next_track()
+    local depot = halfway(track, "depot", -20)
+    hook("call", "stops", "set_kind", track.bottom)
+    return function(tick)
+      if tick == 2000 then
+        same("step the train is at the depot", track.train.station == depot, true)
+        depot = upgrade(depot)
+        track.bottom = upgrade(track.bottom)
+        same("a stop that isn't used keeps its settings too", hook("unused", track.bottom.unit_number), true)
+      end
+      if tick == 2100 then same("the train stays at an upgraded depot", { errand(track.train) and errand(track.train).stop == depot, track.train.manual_mode }, { true, false }) end
+      if tick == 5000 then same("also later", { errand(track.train) and errand(track.train).stop == depot, track.train.station == depot }, { true, true }) end
+    end
+  end
+
   -- A blueprint with nonsense --------------------------------------------------------------------------
 
   cases[#cases + 1] = function()

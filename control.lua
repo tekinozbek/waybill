@@ -38,7 +38,9 @@ end
 script.on_configuration_changed(mods_changed)
 
 script.on_event(defines.events.on_object_destroyed, function(event)
-  if event.type == defines.target_type.entity then stops.remove(event.useful_id) end
+  if event.type ~= defines.target_type.entity then return end
+  stops.remove(event.useful_id)
+  trips.stop_gone()
 end)
 
 script.on_event(defines.events.on_train_created, function(event)
