@@ -25,6 +25,8 @@ These were decided with the owner. Don't change them without asking.
 - At a fuel stop, every locomotive needs a locomotive place. Wagons can stand anywhere.
 - Idle trains wait only at depots. A station has no setting for that. If no depot is free, a train stays where it unloaded,
   and no other train is sent there until it leaves. It goes first if it can do the trip itself.
+- The priority of a depot counts first. After that, idle trains wait near the providers that were used most in the last
+  10 minutes or so, shared out by how many trains wait for each of them. A train that waits at a depot isn't moved.
 - Waybill never moves a train in manual mode, with a schedule of its own, or without wagons. Trains with other wagons,
   such as artillery wagons, get no trips either.
 - A train goes to the exact stop of its trip, also if others have the same name. It waits at the rail before the stop, and

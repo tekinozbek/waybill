@@ -152,6 +152,10 @@ Idle trains wait at a depot. Each depot stop holds one train of any kind, up to 
 **Longest train**. You can also refuel or empty trains there. A train at a depot gets
 a trip when nothing has been loaded, unloaded or refueled for 5 seconds.
 
+Of the free depots, a train goes to those with the highest priority first. Then it picks one
+near a station where trains load often, so build depots near your busy providers. The trains
+spread out, so they don't all wait for the same station.
+
 If no depot is free, an idle train stays where it unloaded. No other train is sent to
 that station until it leaves. The line and the overview tell you. Build another depot
 to fix it. No train is sent to a station where one stands in manual mode or can't leave,

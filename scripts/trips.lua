@@ -151,6 +151,7 @@ function trips.start(train, from, to, load, small)
   }
   storage.trips[train.id] = trip
   known = known and {}
+  errands.count_use(from)
   trains.changed(train.id)
   local index = (train.get_schedule().get_record_count() or 0) + 1
   add_stops(train, trip, index, index == 1, true)

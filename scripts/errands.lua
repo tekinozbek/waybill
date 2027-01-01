@@ -5,9 +5,12 @@
 --     why = why it doesn't get there, see trains.trouble, or "dry" if it gets no fuel there, seen and since = what that
 --     looks like and since when, late = true if that is too long, alerted = the locomotive with the alert,
 --     has = what was on the train and in its locomotives, changed = when that was new, settled = true if it has been the
---     same for a while, early = true if the train isn't low on fuel yet, and only refuels because it has nothing to do }.
+--     same for a while, near = the unit number of the provider whose next trip it waits for, early = true if the train isn't low on fuel yet, and only refuels because it has nothing to do }.
 --     A train at a depot gets no trips before it has settled, so the player can fuel or empty it there.
 --   storage.fuel_wanted[index of a team] = the tick when a train that was low on fuel last waited for a free fuel stop
+--   stop.used and stop.used_at = how much trains came to load at this stop lately, and when that was counted
+--   storage.busiest = the stations where trains load most, as a list of { unit, force, surface, x, y, used }, made new in
+--     each round
 --   storage.at[unit number of a stop] = the id of the train that came there last
 --   storage.places = { fuel = list, depot = list } of { unit = unit number, force, surface, x, y, priority }, made new in
 --     each round
@@ -38,7 +41,12 @@ local QUEUE = 600 -- ticks in which no train refuels early after one that is low
 local MOST_TRIES = 3 -- places that are checked for one train in one round. The last one is whichever had to wait longest
 -- for that.
 
+local HALF = 36000 -- ticks, 10 minutes. After that, a trip counts half as much for where trains wait.
+local MOST_BUSY = 10 -- stations that trains wait near, for each team and surface
+local RARE = 1 / 4 -- of a trip. A station with less than that isn't used any more.
+
 function errands.init()
+  storage.busiest = storage.busiest or {}
   storage.errands = storage.errands or {}
   storage.places = storage.places or { fuel = {}, depot = {} }
   storage.at = storage.at or {}
@@ -55,6 +63,55 @@ local function find_places()
     end
   end
   storage.places = places
+end
+
+local function used_now(stop) return (stop.used or 0) * 2 ^ ((stop.used_at or 0) / HALF - game.tick / HALF) end
+
+-- A train gets a trip to load here.
+function errands.count_use(entity)
+  local stop = storage.stops[entity.unit_number]
+  if stop then stop.used, stop.used_at = used_now(stop) + 1, game.tick end
+end
+
+local function find_busiest()
+  local all, list, count = {}, {}, {}
+  for unit, stop in pairs(storage.stops) do
+    local entity = stop.entity
+    if stop.used and stop.kind == "station" and entity.valid and entity.connected_rail then
+      local used, at = used_now(stop), entity.position
+      if used >= RARE then all[#all + 1] = { unit = unit, force = entity.force.index, surface = entity.surface.index, x = at.x, y = at.y, used = used } end
+    end
+  end
+  table.sort(all, function(a, b) return a.used > b.used or (a.used == b.used and a.unit < b.unit) end)
+  for _, one in ipairs(all) do
+    local key = one.force .. " " .. one.surface
+    count[key] = (count[key] or 0) + 1
+    if count[key] <= MOST_BUSY then list[#list + 1] = one end
+  end
+  storage.busiest = list
+end
+
+-- The station where an idle train is needed next: where trains load most often, compared with how many wait for that
+-- already. Nil if nobody has used any station lately that this train could serve.
+local function needed_at(record)
+  local front, facts, ids = record.train.front_stock, trains.facts(record), trains.settings(record).networks
+  local waiting, best, most = {}, nil, 0
+  for id, errand in pairs(storage.errands) do
+    if id ~= record.id and errand.kind == "depot" and errand.near then waiting[errand.near] = (waiting[errand.near] or 0) + 1 end
+  end
+  for _, one in ipairs(storage.busiest) do
+    local stop = storage.stops[one.unit]
+    local share = one.used / (1 + (waiting[one.unit] or 0))
+    if share > most and stop and stop.kind == "station" and one.force == front.force.index and one.surface == front.surface.index and trains.fits(facts, stop) then
+      for _, line in ipairs(stop.lines) do
+        if line.way == "provide" and networks.meet(ids, networks.of(stop, line)) then
+          best, most = one, share
+          break
+        end
+      end
+    end
+  end
+  return best
 end
 
 -- If another train has a trip that still goes to this stop.
@@ -257,8 +314,9 @@ function errands.fuel(train)
 end
 local function low_on_fuel(train) return (errands.fuel(train) or 1) < LOW end
 
--- The stops of this kind that the train may use: the highest priority first, then the nearest.
-local function places_for(record, kind)
+-- The stops of this kind that the train may use: the highest priority first, then the nearest. With "near", the depots next
+-- to that station come first, but not at any distance: the way to the depot counts half.
+local function places_for(record, kind, near)
   local list, front, facts = {}, record.train.front_stock, trains.facts(record)
   local force, surface, at = front.force.index, front.surface.index, front.position
   local ids, fit = trains.settings(record).networks, {}
@@ -269,7 +327,9 @@ local function places_for(record, kind)
       if fit[size] == nil then fit[size] = trains.fits(facts, stop) end
       -- The list is from the start of the round, and the rail may be gone since then.
       if fit[size] and stop.entity.valid and stop.entity.connected_rail then
-        list[#list + 1] = { stop = stop, distance = math.abs(at.x - place.x) + math.abs(at.y - place.y), unit = place.unit, priority = place.priority }
+        local distance = math.abs(at.x - place.x) + math.abs(at.y - place.y)
+        if near then distance = distance / 2 + math.abs(near.x - place.x) + math.abs(near.y - place.y) end
+        list[#list + 1] = { stop = stop, distance = distance, unit = place.unit, priority = place.priority }
       end
     end
   end
@@ -306,12 +366,12 @@ end
 
 -- The places to try now: the best ones that aren't known to have no way, and the one that waited longest. The train
 -- can't stay at "avoid".
-local function to_try(record, kind, avoid)
+local function to_try(record, kind, avoid, near)
   local train, claimed, list, oldest, since = record.train, claimed_by_others(record.train), {}, nil, nil
   local function is_free(entity)
     return entity ~= avoid and not taken(entity, train, claimed)
   end
-  for _, place in ipairs(places_for(record, kind)) do
+  for _, place in ipairs(places_for(record, kind, near)) do
     local entity = place.stop.entity
     local no_way = trains.no_way_since(record, place.unit)
     if #list < MOST_TRIES - 1 and trains.is_new_way(no_way) then
@@ -325,16 +385,16 @@ local function to_try(record, kind, avoid)
   return list
 end
 
-local function find(record, kind, avoid)
-  for _, entity in ipairs(to_try(record, kind, avoid)) do
+local function find(record, kind, avoid, near)
+  for _, entity in ipairs(to_try(record, kind, avoid, near)) do
     if trains.remember_way(record, entity.unit_number, trains.can_reach(record.train, { entity })) then return entity end
   end
 end
 
-local function send(record, entity, kind, early)
+local function send(record, entity, kind, early, near)
   local train = record.train
   errands.drop(train.id)
-  storage.errands[train.id] = { train = train, stop = entity, name = entity.backer_name, rail = entity.connected_rail, kind = kind, early = early }
+  storage.errands[train.id] = { train = train, stop = entity, name = entity.backer_name, rail = entity.connected_rail, kind = kind, early = early, near = near and near.unit }
   -- At a depot it waits forever. Waiting for a full cargo ends at once if the player has blocked all slots.
   local index = (train.get_schedule().get_record_count() or 0) + 1
   local wait = kind == "fuel" and { type = "fuel_full" } or { type = "time", ticks = FOREVER }
@@ -344,8 +404,10 @@ local function send(record, entity, kind, early)
 end
 
 local function go(record, kind, avoid, early)
-  local entity = find(record, kind, avoid)
-  if entity then send(record, entity, kind, early) end
+  -- With cargo or without fuel, it gets no trip, so it doesn't matter where it waits.
+  local near = kind == "depot" and not record.away and not record.thirsty and needed_at(record) or nil
+  local entity = find(record, kind, avoid, near)
+  if entity then send(record, entity, kind, early, near) end
   return entity ~= nil
 end
 
@@ -437,6 +499,7 @@ end
 -- Call this when a round begins.
 function errands.start_round()
   find_places()
+  find_busiest()
   for id, errand in pairs(storage.errands) do
     if not errand.train.valid then storage.errands[id] = nil end
   end

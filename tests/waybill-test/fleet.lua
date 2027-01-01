@@ -275,6 +275,49 @@ return function(test)
     end)
   end
 
+  -- Idle trains share the depots by how much their providers are used.
+  cases[#cases + 1] = function()
+    local y = 77
+    local ids = network("Line " .. y)
+    for x = -15, 319, 2 do put("straight-rail", x, y, EAST) end
+    local provide = { lines = { { id = 1, way = "provide", item = "iron-plate", hold = 0, room = 0 } } }
+    for x, count in pairs({ [31] = 3, [201] = 2 }) do
+      local stop = stop_at("Busy " .. x, "station", x, y - 2, WEST, ids)
+      chest_at(stop, 0, -1.5)
+      hook("set", stop, provide)
+      for _ = 1, count do hook("call", "errands", "count_use", stop) end
+    end
+    for _, x in pairs({ 81, 111, 241 }) do stop_at("Wait " .. x, "depot", x, y - 2, WEST, ids) end
+    local one, two = train_of(SHORT, 265, y, WEST, ids), train_of(SHORT, 290, y, WEST, ids)
+    local went = {}
+    return function(tick)
+      if tick == 100 then one.manual_mode, two.manual_mode = false, false end
+      for _, train in pairs({ one, two }) do
+        local now = errand(train)
+        if now and not went[train.id] then
+          went[train.id] = true
+          went[now.stop.backer_name] = true
+        end
+      end
+      if tick == 700 then same("one train for each busy provider", { went["Wait 81"], went["Wait 241"], went["Wait 111"] }, { true, true, nil }) end
+    end
+  end
+  -- The priority comes first, and a station that wasn't used for long doesn't count.
+  for name, case in pairs({ busy = { 0, 50, "far" }, priority = { 0, 90, "close" }, old = { 36000 * 8, 50, "close" } }) do
+    cases[#cases + 1] = function()
+      local track = next_track()
+      T.lines(track, "bottom", { { way = "provide", item = "iron-plate" } })
+      hook("set", track.bottom, { used = 10, used_at = -case[1] })
+      local stops = { close = halfway(track, "depot", 11, true), far = halfway(track, "depot", 41, true) }
+      stops.close.train_stop_priority = case[2]
+      local train = train_of(SHORT, track.x, -30, NORTH, { [track.network] = true })
+      train.manual_mode = false
+      return function(tick)
+        if tick == 500 then same("the depot for a provider: " .. name, errand(train) and errand(train).stop == stops[case[3]], true) end
+      end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then
