@@ -64,11 +64,16 @@ function errands.arrive(entity, train)
   if record then record.at = entity.unit_number end
 end
 
--- The train without a trip that stands at a stop, as its record, or nil. The game doesn't count a train without a
--- schedule.
-local function standing(entity)
+-- The train that stands at a stop, as its record, or nil. The game doesn't count a train without a schedule.
+local function anyone_at(entity)
   local record = storage.trains[storage.at[entity.unit_number] or 0]
-  if record and record.train.valid and not storage.trips[record.id] and trains.is_at(record.train, entity) then return record end
+  if record and record.train.valid and trains.is_at(record.train, entity) then return record end
+end
+
+-- The same, but only a train without a trip.
+local function standing(entity)
+  local record = anyone_at(entity)
+  if record and not storage.trips[record.id] then return record end
 end
 
 -- Finds a train that the player drove to a stop by hand. The game doesn't say that it stands there.
@@ -97,6 +102,18 @@ local NOT_OURS = { manual = true, ["own-stops"] = true, elsewhere = true, ["no-w
 function errands.occupant(entity)
   local record = standing(entity)
   if record and not storage.errands[record.id] and not NOT_OURS[trains.not_free(record)] then return record end
+end
+
+-- If a train at a station should go, but can't.
+local function cannot_leave(record, entity)
+  local train = record.train
+  local trip, errand = storage.trips[record.id], storage.errands[record.id]
+  if train.manual_mode or train.station == entity and (trip or errand) then return false end
+  if not (trip or errand) then return trains.is_out_of_fuel(train) and not NOT_OURS[trains.not_free(record)] end
+  local to = errand and errand.stop or (trip.stage == "pick-up" or trip.stage == "loading") and trip.from or trip.to
+  local why = trains.trouble(train, to)
+  -- Every train stands still for a moment before it leaves.
+  return why ~= nil and (why ~= "stopped" or (errand or trip).late == true)
 end
 
 local function part(errand, record)
@@ -312,6 +329,8 @@ end
 
 -- Another train gets a trip to this stop. If an idle one stands there, it leaves now. False if it has nowhere to go.
 function errands.make_room(entity, id)
+  local there = anyone_at(entity)
+  if there and there.id ~= id and cannot_leave(there, entity) then return false end
   local idle = errands.occupant(entity)
   if not idle or idle.id == id then return true end
   if go(idle, "depot", entity) then
@@ -322,9 +341,11 @@ function errands.make_room(entity, id)
   return false
 end
 
--- The id of the train that stands in the way at a stop, and the text that says why, or nil. Either it has nowhere else
--- to go, or the player parked it there.
+-- The id of the train that stands in the way at a stop, and the text that says why, or nil. It has nowhere else to go,
+-- it can't leave, or it's in manual mode.
 function errands.in_the_way(entity)
+  local there = anyone_at(entity)
+  if there and cannot_leave(there, entity) then return there.id, "waybill.in-the-way-stopped" end
   local idle = errands.occupant(entity)
   if idle and idle.stuck_at == entity.unit_number then return idle.id, "waybill.in-the-way" end
   local parked = standing(entity)

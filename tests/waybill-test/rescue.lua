@@ -93,6 +93,38 @@ return function(test)
     end
   end
 
+  -- A train has no fuel left at a station, after it has unloaded or loaded there. Another one is free.
+  cases[#cases + 1] = function()
+    local track, loaded = iron(4000, 1000), iron(4000, 1000)
+    halfway(track, "depot", -35)
+    return function()
+      T.work(track) T.work(loaded)
+      once("tank", stage(track.train) == "unloading", function() empty(track.train) end)
+      if later("tank", 300) then
+        same("a train without fuel can't go to its depot", { errand(track.train).kind, at(track.train, track.bottom) }, { "depot", true })
+        second(track, -10)
+        track.bottom_chest.clear_items_inside()
+      end
+      if later("tank", 800) then
+        same("no train is sent to the station where it stands", { trip(track.second), say(track.bottom) }, { nil, "waiting waybill.in-the-way-stopped" })
+        T.fuel(track.train, 50)
+      end
+      if later("tank", 1200) then same("with fuel, it goes on", trip(track.train) ~= nil or trip(track.second) ~= nil, true) end
+
+      once("loaded", stage(loaded.train) == "loading", function() empty(loaded.train) end)
+      if later("loaded", 200) then
+        same("a loaded train without fuel doesn't leave", { stage(loaded.train), at(loaded.train, loaded.top) }, { "bring", true })
+        second(loaded, 34)
+        ask(loaded, 2000, 1000)
+      end
+      if later("loaded", 700) then
+        -- The line says first what the train on its way does, and then why no other one comes.
+        local text = hook("status", loaded.bottom, 1).text
+        same("no train is sent to the provider where it stands", { trip(loaded.second), text[2][1], text[4] and text[4][1] }, { nil, "waybill.way-no-fuel", "waybill.in-the-way-stopped" })
+      end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then

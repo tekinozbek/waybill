@@ -144,7 +144,8 @@ a trip when nothing has been loaded, unloaded or refueled for 5 seconds.
 
 If no depot is free, an idle train stays where it unloaded. No other train is sent to
 that station until it leaves. The line and the overview tell you. Build another depot
-to fix it. No train is sent to a station where one stands in manual mode, either.
+to fix it. No train is sent to a station where one stands in manual mode or can't leave,
+either. For example, it may have no fuel.
 
 ### Fuel stops
 

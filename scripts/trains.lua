@@ -584,14 +584,16 @@ local function is_empty(locomotive)
   return burner ~= nil and burner.remaining_burning_fuel <= 0 and burner.inventory.is_empty()
 end
 -- Only the locomotives that face the way the train goes push it, so one empty side is enough to stop it.
-local function has_no_fuel(train)
-  if train.speed ~= 0 or train.state ~= defines.train_state.on_the_path then return false end
+function trains.is_out_of_fuel(train)
   for _, side in pairs(train.locomotives) do
     local empty = #side > 0
     for _, locomotive in pairs(side) do empty = empty and is_empty(locomotive) end
     if empty then return true end
   end
   return false
+end
+local function has_no_fuel(train)
+  return train.speed == 0 and train.state == defines.train_state.on_the_path and trains.is_out_of_fuel(train)
 end
 
 local WAITS = {
