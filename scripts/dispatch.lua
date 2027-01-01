@@ -5,7 +5,7 @@
 --   line.items               what a line that provides by wire has, as { [item] = amount }
 --   stop.short               the items that it provides, but has too little of for a station that waits for them in this round.
 --                            Buffers, which choose last, leave these alone
---   stop.patience            until when a load of this stop waits for a train that is nearly free and much closer
+--   stop.patience            since when a load of this stop waits for a train that is nearly free and would be there earlier
 --   stop.waiting             since when a request of this stop has waited for a train
 -- A need is one item that a stop still wants:
 --   { line, item, space = how much is still to come, wire = true if a wire asks for it, nearly_out, smallest,
@@ -28,11 +28,10 @@ local MOST_TRIES = 3 -- trains whose way is checked for one stop in one round. T
 local MOST_TRIPS = 3 -- for one stop in one round
 local MANY = 10 -- needs. Looking at more takes long, so such a stop gets only one trip in one round.
 local MOST_REASONS = 2 -- that a line by wire shows
--- A load that isn't urgent may wait for a train that is still unloading, if that is much closer than the free ones.
-local SOON = 300 -- ticks, 5 seconds. A train that needs longer isn't nearly free.
-local PATIENCE = 600 -- ticks. The load waits no longer than that, because nobody knows how long the unloading takes.
-local WORTH_WAITING = 50 -- tiles that the nearly free train has to save
-local EACH_TICK = 1 / 2 -- and so many more for each tick until it is free
+-- A load that isn't urgent may wait for a train that is still unloading, if that gets to the provider earlier than a free
+-- one. The player says how long at most, because nobody knows how long the unloading really takes.
+local LONGEST_WAIT = "waybill-longest-wait" -- a setting, in seconds. With 0, nothing waits.
+local WORTH_WAITING = 60 -- ticks that the nearly free train has to be earlier
 
 function dispatch.init()
   storage.providers = storage.providers or {}
@@ -516,11 +515,11 @@ local function still_good(stop, choice)
   return trains.can_take(facts, choice.load.parts) and trains.fits(facts, stop) and trains.fits(facts, choice.from.stop)
 end
 
--- Finds a train that could take this load in a moment, and would be there earlier than the one that was chosen: it unloads
--- its last items, or it has just ended its trip and gets a new one from the next round on. Gives its id, or nil.
-local function nearly_free(stop, choice)
+-- Finds a train that will be free within this many ticks, and would still be there earlier than the one that was chosen: it
+-- unloads its last items, or it has just ended its trip and gets a new one from the next round on. Gives its id, or nil.
+local function nearly_free(stop, choice, longest)
   local provider, train = choice.from, choice.record.train
-  local most = choice.to_provider - WORTH_WAITING
+  local most = choice.to_provider / trains.top_speed(train) - WORTH_WAITING
   if choice.load.urgent or most <= 0 then return end
   local force, surface = train.front_stock.force, train.front_stock.surface
   local function would_do(record, left)
@@ -534,7 +533,7 @@ local function nearly_free(stop, choice)
     local at = storage.stops[record.at]
     if not at or not trains.is_new_way(trains.no_way_since(at, key)) then return false end
     local way = at == provider.stop and 0 or trains.way_on(facts, at.entity, provider.stop.entity)
-    return trains.remember_way(at, key, way ~= nil) and way + left * EACH_TICK < most
+    return trains.remember_way(at, key, way ~= nil) and left + way / trains.top_speed(record.train) < most
   end
   for id, record in pairs(storage.trains) do
     if record.train.valid and record.at and storage.stops[record.at] and storage.stops[record.at].entity.valid
@@ -542,19 +541,21 @@ local function nearly_free(stop, choice)
       local trip = storage.trips[id]
       local left = trip and trip.to == storage.stops[record.at].entity and trips.time_left(trip)
       if not trip and not trains.seems_not_free(record) and record.since > storage.round.tick and trains.is_at(record.train, storage.stops[record.at].entity) then left = 0 end
-      if left and left <= SOON and would_do(record, left) then return id end
+      if left and left <= longest and would_do(record, left) then return id end
     end
   end
 end
 
 -- If this load should wait a few seconds more.
 local function wait_for(stop, choice)
-  local till = stop.patience
+  local longest, since = settings.global[LONGEST_WAIT].value * 60, stop.patience
+  if longest == 0 then return end
   -- It waited before, but something else ended that.
-  if till and game.tick > till + PATIENCE then till = nil end
-  if till and game.tick >= till then return end
-  local id = nearly_free(stop, choice)
-  if id then stop.patience = till or game.tick + PATIENCE end
+  if since and game.tick > since + 2 * longest then since = nil end
+  local left = (since or game.tick) + longest - game.tick
+  if left <= 0 then return end
+  local id = nearly_free(stop, choice, left)
+  if id then stop.patience = since or game.tick end
   return id
 end
 

@@ -166,9 +166,11 @@ the smallest of them goes, so your big trains stay free for big loads.
 Of those that are still alike, the one with the shortest way goes. Waybill looks at the track
 for that, from the train to the provider and on to your stop.
 
-If every free train is far away and a much closer one will be unloaded in a few seconds, the
-load waits for that one. It waits for about 10 seconds at most. Small orders by wire and items that
-are nearly out never wait.
+If every free train is far away and a closer one is still unloading, the load can wait for that
+one. Waybill compares how soon each of them can be at the provider. If the idle train would be
+there first, it goes at once. A load waits for 25 seconds at most. To change this, go to
+**Settings > Mod settings > Map** and set **Longest wait for a closer train**. With 0, nothing waits.
+Small orders by wire and items that are nearly out never wait.
 
 A station also takes shorter trains, if their wagons line up with its
 **Configuration**. For example, a stop for 1L 4C also takes a 1L 2C train.

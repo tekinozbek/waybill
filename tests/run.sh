@@ -45,7 +45,7 @@ prepare() { # name of the run
 read-data=__PATH__executable__/../../data
 write-data=$(win "$dir/data")
 INI
-  (cd "$repo" && cp -r changelog.txt control.lua data.lua info.json locale migrations scripts "$dir/mods/waybill/")
+  (cd "$repo" && cp -r changelog.txt control.lua data.lua info.json locale migrations scripts settings.lua "$dir/mods/waybill/")
   sed -i 's/"title": "Waybill (unstable)"/"title": "Waybill (unstable) (experimental)"/' "$dir/mods/waybill/info.json"
   sed -i '/^\[mod-name\]/,/^\[mod-desc/s/^waybill=Waybill (unstable)$/waybill=Waybill (unstable) (experimental)/' "$dir/mods/waybill/locale/en/locale.cfg"
   # No script can click in a window, so the test copy lets the harness reach the mod's own handlers.
@@ -106,6 +106,7 @@ remote.add_interface("waybill-test-hook", {
   record = function(train) return trains.sync(train) end,
   settings = function(train) local s = trains.settings(trains.sync(train)) return { networks = s.networks } end,
   share = function(a, b) return trains.settings(trains.sync(a)).networks == trains.settings(trains.sync(b)).networks end,
+  setting = function(name, value) settings.global[name] = { value = value } end,
   join = function(train, ids) trains.settings(trains.sync(train)).networks = ids end,
   status = function(entity, id) return stops.line(stops.get(entity), id).status end,
   forget = function() stops.forget_missing_items() end,

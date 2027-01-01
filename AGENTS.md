@@ -38,8 +38,8 @@ These were decided with the owner. Don't change them without asking.
 - A train with less than a quarter of its fuel gets no trip, even without a fuel stop. The distance doesn't count.
 - An idle train with less than half of its fuel goes to a free fuel stop, if it can go on to a depot from there. It still gets
   trips on its way there. Trains that are low on fuel come first.
-- A load waits for a train that is nearly free only if that saves a long way, for about 10 seconds at most. Urgent loads
-  never wait.
+- A load waits for a train that is nearly free only if that one should be at the provider earlier than the idle one. A map
+  setting says how long at most, with 25 seconds as its default, and 0 turns it off. Urgent loads never wait.
 - A wire point with a wire is never removed because a setting changed.
 - A fluid always fills all fluid wagons of a train, because a pump doesn't stop before a wagon is full. A train
   carries one fluid at most.
@@ -94,6 +94,7 @@ These were decided with the owner. Don't change them without asking.
 - `scripts/errands.lua`: sends trains to fuel stops, cleanup stops and depots.
 - `scripts/goods.lua`: what trains carry: items, items of better quality and fluids.
 - `scripts/amounts.lua`: works out the math in the number boxes.
+- `settings.lua`: the map setting for the longest wait.
 - `data.lua`: the look of the two tabs, and the wire point.
 - `scripts/panel.lua`: the window for a train stop, and the tabs on the game's window.
 - `scripts/parts.lua`: headers, tabs and texts that the windows share.

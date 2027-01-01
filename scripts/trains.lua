@@ -646,6 +646,10 @@ function trains.way_to(train, entity)
   return result.found_path and result.total_length or nil
 end
 
+-- In tiles for each tick, with the fuel that it has.
+local SLOWEST = 0.1 -- never zero, because others divide by it
+function trains.top_speed(train) return math.max(train.max_forward_speed, train.max_backward_speed, SLOWEST) end
+
 -- The way from one stop to another is the same for all trains, but only some can go back the way they came. It is remembered
 -- with this key at the first stop.
 function trains.way_key(to, facts) return to.unit_number .. (facts.front and facts.back and " both" or "") end

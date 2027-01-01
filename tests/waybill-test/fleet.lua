@@ -228,7 +228,7 @@ return function(test, stores)
   end
 
   -- A long track from east to west. One train unloads next to the provider, and the only free one is far away.
-  local function nearly_free(y, stock, run)
+  local function nearly_free(y, stock, left, run, start)
     local ids = network("Line " .. y)
     for x = -15, 319, 2 do put("straight-rail", x, y, EAST) end
     local line = {
@@ -244,34 +244,33 @@ return function(test, stores)
     hook("set", line.other, { lines = { { id = 1, way = "request", item = "coal", hold = 0, room = 2000 } } })
     line.near.insert({ name = "coal", count = 2000 })
     return function(tick)
-      if tick == 2 then
-        line.near.manual_mode = false
+      if tick == (start or 2) then
+        line.near.manual_mode, line.far.manual_mode = false, false
         hook("call", "trips", "deliver", line.near, line.other, { { item = "coal", amount = 2000, from_wires = {}, to_wires = { red = true } } })
       end
       local here = trip(line.near) and trip(line.near).stage == "unloading"
       if here and not line.stops and tick % 10 == 0 then line.near.remove_item({ name = "coal", count = 50 }) end
-      if here and not line.asked and line.near.get_item_count("coal") <= 600 then
+      if here and not line.asked and line.near.get_item_count("coal") <= left then
         line.asked = tick
-        line.far.manual_mode = false
         hook("set", line.to, { lines = { { id = 1, way = "request", item = "iron-plate", room = 8000, hold = 0 } } })
       end
       if line.asked then run(line, tick - line.asked, tick) end
     end
   end
   cases[#cases + 1] = function()
-    return nearly_free(-69, 2400, function(line, since)
+    return nearly_free(-69, 2400, 300, function(line, since)
       if since == 70 then same("it waits for the train that is nearly free", { trip(line.far), say(line.to) }, { nil, "waiting waybill.train-near" }) end
       if since == 800 then same("the near train brings it", { trip(line.far), trip(line.near) and trip(line.near).from == line.from }, { nil, true }) end
     end)
   end
   cases[#cases + 1] = function()
-    return nearly_free(-77, 2400, function(line, since)
-      if since >= 70 then line.stops = true end
+    return nearly_free(-77, 2400, 300, function(line, since)
+      if since >= 30 then line.stops = true end
       if since == 1100 then same("it doesn't wait forever", trip(line.far) and trip(line.far).from == line.from, true) end
     end)
   end
   cases[#cases + 1] = function()
-    return nearly_free(69, 0, function(line, since)
+    return nearly_free(69, 0, 300, function(line, since)
       if since == 130 then same("an urgent load doesn't wait", trip(line.far) and trip(line.far).from == line.from, true) end
     end)
   end
@@ -320,6 +319,19 @@ return function(test, stores)
   end
 
   local first_store = #cases + 1
+  -- These need long tracks, too.
+  cases[#cases + 1] = function()
+    return nearly_free(-69, 2400, 1500, function(line, since)
+      if since == 70 then same("the idle train goes if it would be there first", trip(line.far) and trip(line.far).from == line.from, true) end
+      if since == 71 then hook("setting", "waybill-longest-wait", 0) end
+    end)
+  end
+  cases[#cases + 1] = function()
+    return nearly_free(-77, 2400, 300, function(line, since)
+      if since == 70 then same("with 0, nothing waits", trip(line.far) and trip(line.far).from == line.from, true) end
+      if since == 71 then line.done = true end
+    end, 2500)
+  end
   -- Cargo that no station takes goes to a cleanup stop.
   local function unload(train, stop)
     if train.station ~= stop then return end
