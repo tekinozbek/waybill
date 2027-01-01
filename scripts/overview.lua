@@ -49,7 +49,7 @@ function overview.problems(force, most)
         rows[#rows + 1] = train_row(id, { "waybill.is-waiting", errands.describe(id) })
       elseif not trip and record.blocks and record.blocks.valid then
         rows[#rows + 1] = train_row(id, { "waybill.in-the-way", id, record.blocks.backer_name })
-      elseif not trip and record.away then
+      elseif not trip and record.away and not record.thirsty then
         rows[#rows + 1] = train_row(id, { "waybill.train-away", id })
       elseif not trip and record.free == "cargo" and not errand then
         rows[#rows + 1] = train_row(id, { "waybill.train-cargo", id })

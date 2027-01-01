@@ -159,6 +159,32 @@ return function(test)
     end
   end
 
+  -- The player sends a train away that has cargo and little fuel. Another station has room for its cargo.
+  cases[#cases + 1] = function()
+    local track = iron(1000, 1000)
+    track.hold_unloading = true
+    track.fuel = halfway(track, "fuel", 10)
+    track.half = halfway(track, "station", -40)
+    track.half.trains_limit = 0
+    join(put("steel-chest", track.x + 3.5, -40), track.half)
+    T.lines(track, "half", { { way = "request", item = "iron-plate", room = 1000 } })
+    return function()
+      T.work(track)
+      once("away", stage(track.train) == "unloading", function()
+        T.fuel(track.train, 5)
+        track.half.trains_limit = nil
+        hook("call", "away", "send", track.train.id)
+        same("a train low on fuel doesn't bring its cargo somewhere else first", trip(track.train), nil)
+      end)
+      if later("away", 200) then same("it gets fuel", errand(track.train) and errand(track.train).kind, "fuel") end
+      if later("away", 600) then T.fuel(track.train, 150) end
+      once("away later", seen.away and trip(track.train), function()
+        same("and then it goes to the other station", { trip(track.train).to == track.half, hook("call", "errands", "fuel", track.train) > 0.25 }, { true, true })
+      end)
+      if game.tick == 6000 then same("step away later was reached", seen["away later"] ~= nil, true) end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then

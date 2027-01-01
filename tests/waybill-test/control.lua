@@ -923,7 +923,8 @@ local function train_panel_run()
   train.remove_item({ name = "iron-plate", count = 400 })
   hook("call", "away", "look_at", train.id)
 
-  -- A train that waits too long, and then goes on.
+  -- A train that waits too long, and then goes on. Without fuel, that would come first when it is sent away.
+  engine.insert({ name = "coal", count = 150 })
   local function trip_with(count)
     hook("call", "trips", "deliver", train, stop, { { item = "iron-plate", amount = count, from_wires = {}, to_wires = {} } })
     train.manual_mode = false

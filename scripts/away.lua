@@ -24,7 +24,7 @@ local function alert(record, on)
     state.alerted = nil
   end
   if on and at then
-    alerts.show(at, alerts.TRAIN, { "waybill.train-away", record.train.id })
+    alerts.show(at, alerts.TRAIN, { "waybill.train-" .. (record.thirsty and "low-fuel" or "away"), record.train.id })
     state.alerted = at
   end
 end
@@ -63,7 +63,10 @@ function away.look(record)
     trains.changed(record.id)
     return
   end
+  errands.check_fuel(record)
   if trains.not_free(record) ~= "away" then return alert(record, false) end
+  -- Fuel comes before the next trip. Its turn for that is right after this, see errands.look.
+  if record.thirsty then return alert(record, record.stuck or storage.errands[record.id] ~= nil) end
   for i, place in ipairs(places_for(record, load)) do
     if i > MOST_TRIES then break end
     -- Its wires were looked at some ticks ago.
