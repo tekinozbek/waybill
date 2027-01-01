@@ -23,6 +23,7 @@ local wires = require("scripts.wires")
 local amounts = require("scripts.amounts")
 local points = require("scripts.points")
 local goods = require("scripts.goods")
+local history = require("scripts.history")
 
 local stops = {}
 
@@ -51,6 +52,7 @@ function stops.has_unused(entity) return storage.unused[entity.unit_number] ~= n
 -- the player can change the kind and go back.
 function stops.set_kind(entity, kind)
   local stop = stops.get(entity)
+  history.add("stop %s: the mode is now %s", history.stop(entity), kind or "not used")
   if not kind then
     if stop then
       wires.forget(stop)

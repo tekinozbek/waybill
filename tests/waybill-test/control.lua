@@ -771,6 +771,7 @@ local function alert_run(tick)
   elseif tick == 390 then
     same("the alert goes away with a new wire", alerts(), 0)
     many_rows_run()
+    hook("call", "debug_file", "run", { player_index = 1 }) -- no errors. The game writes no file for a player in a benchmark.
     finish("panel")
   end
 end

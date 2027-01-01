@@ -99,6 +99,8 @@ These were decided with the owner. Don't change them without asking.
 - `scripts/errands.lua`: sends trains to fuel stops, cleanup stops and depots.
 - `scripts/goods.lua`: what trains carry: items, items of better quality and fluids.
 - `scripts/amounts.lua`: works out the math in the number boxes.
+- `scripts/history.lua`: remembers the last 1,000 events, for bug reports.
+- `scripts/debug_file.lua`: the command `/waybill-debug`, which writes all that Waybill knows to a file.
 - `settings.lua`: the map setting for the longest wait.
 - `data.lua`: the look of the two tabs, and the wire point.
 - `scripts/panel.lua`: the window for a train stop, and the tabs on the game's window.

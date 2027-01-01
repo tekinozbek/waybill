@@ -29,6 +29,7 @@ local networks = require("scripts.networks")
 local trains = require("scripts.trains")
 local alerts = require("scripts.alerts")
 local goods = require("scripts.goods")
+local history = require("scripts.history")
 
 local errands = {}
 
@@ -214,7 +215,9 @@ local function watch(errand)
   local why, seen, most = trains.trouble(train, errand.stop)
   if not why and errand.kind ~= "depot" and errand.has and not train.manual_mode then why, seen, most = "dry", errand.has, trains.LATE end
   if errand.seen ~= seen then errand.seen, errand.since = seen, game.tick end
-  errand.late = seen ~= nil and game.tick - errand.since >= most or nil
+  local late = seen ~= nil and game.tick - errand.since >= most or nil
+  if late ~= errand.late then history.add(late and "train %d: waits too long on its way to or at the %s, %s" or "train %d: goes on to the %s", train.id, errand.kind, why or "") end
+  errand.late = late
   errand.why = (why ~= "no-fuel" or game.tick > errand.since) and why or nil
   if errand.alerted ~= train.front_stock or not errand.late then clear_alert(errand) end
   if errand.late then
@@ -234,6 +237,7 @@ function errands.drop(id)
   local errand = storage.errands[id]
   if not errand then return end
   storage.errands[id] = nil
+  history.add("train %d: no longer goes to or waits at the %s", id, errand.kind)
   clear_alert(errand)
   trains.changed(id)
   if not errand.train.valid then return end
@@ -272,6 +276,7 @@ function errands.follow(id)
     end
   end
   storage.errands[id] = nil
+  history.add("train %d: is done at the %s, or its stop was deleted", id, errand.kind)
   note_fuel(errand)
   clear_alert(errand)
   trains.changed(id)
@@ -411,6 +416,7 @@ end
 local function send(record, entity, kind, early, near)
   local train = record.train
   errands.drop(train.id)
+  history.add("train %d: goes to the %s%s %s", train.id, kind, early and " early" or "", history.stop(entity))
   storage.errands[train.id] = { train = train, stop = entity, name = entity.backer_name, rail = entity.connected_rail, kind = kind, early = early, near = near and near.unit }
   -- At a depot it waits forever. Waiting for a full cargo ends at once if the player has blocked all slots.
   local index = (train.get_schedule().get_record_count() or 0) + 1
@@ -518,7 +524,10 @@ end
 -- Looks if a train needs fuel. Without a fuel stop, it can get some at a depot or from the player.
 function errands.check_fuel(record)
   local thirsty = low_on_fuel(record.train) or nil
-  if thirsty ~= record.thirsty then record.thirsty, record.free = thirsty, nil end
+  if thirsty ~= record.thirsty then
+    history.add(thirsty and "train %d: is low on fuel" or "train %d: has enough fuel", record.id)
+    record.thirsty, record.free = thirsty, nil
+  end
 end
 
 -- Call this when a round begins.
@@ -539,8 +548,7 @@ local function at_fuel_stop(record)
   return stop ~= nil and stop.kind == "fuel" and stop.entity.valid and trains.is_at(record.train, stop.entity)
 end
 
--- Looks at one train, and sends it if it has nothing to do. Each train has one turn in a round.
-function errands.look(record)
+local function look(record)
   local id = record.id
   errands.follow(id)
   local errand = storage.errands[id]
@@ -608,6 +616,13 @@ function errands.look(record)
     record.resting = true
   end
   if record.stuck and wanted then record.blocks = here end
+end
+
+-- Looks at one train, and sends it if it has nothing to do. Each train has one turn in a round.
+function errands.look(record)
+  local stuck = record.stuck
+  look(record)
+  if record.stuck ~= stuck then history.add(record.stuck and "train %d: finds no free depot" or "train %d: isn't stuck any more", record.id) end
 end
 
 -- What a train does, as text for the player, or nil if it has no errand.

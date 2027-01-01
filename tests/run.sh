@@ -51,7 +51,7 @@ INI
   sed -i '/^\[mod-name\]/,/^\[mod-desc/s/^waybill=Waybill (unstable)$/waybill=Waybill (unstable) (experimental)/' "$dir/mods/waybill/locale/en/locale.cfg"
   # No script can click in a window, so the test copy lets the harness reach the mod's own handlers.
   cat >> "$dir/mods/waybill/control.lua" <<'LUA'
-local files = { trips = trips, panel = panel, trains = trains, networks = networks, stops = stops, check = require("scripts.check"), wires = require("scripts.wires"), points = points, away = require("scripts.away"), copies = copies, overview = require("scripts.overview"), cargo = require("scripts.cargo"), wagon_panel = require("scripts.wagon_panel"), amounts = require("scripts.amounts"), errands = errands, train_panel = require("scripts.train_panel") }
+local files = { trips = trips, panel = panel, trains = trains, networks = networks, stops = stops, check = require("scripts.check"), wires = require("scripts.wires"), points = points, away = require("scripts.away"), copies = copies, overview = require("scripts.overview"), cargo = require("scripts.cargo"), wagon_panel = require("scripts.wagon_panel"), amounts = require("scripts.amounts"), errands = errands, history = history, debug_file = debug_file, train_panel = require("scripts.train_panel") }
 function files.away.forget(id) local record = storage.trains[id] record.away.avoid, record.no_way = nil, nil end
 function files.away.look_at(id) files.away.look(storage.trains[id]) end
 remote.add_interface("waybill-test-hook", {

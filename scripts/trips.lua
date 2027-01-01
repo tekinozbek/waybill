@@ -24,6 +24,7 @@ local wires = require("scripts.wires")
 local points = require("scripts.points")
 local goods = require("scripts.goods")
 local alerts = require("scripts.alerts")
+local history = require("scripts.history")
 local util = require("util")
 
 local trips = {}
@@ -129,7 +130,15 @@ local function needs_repair(trip, load, lost)
   return changed
 end
 
+-- A load as text for the history.
+local function plain(load)
+  local list = {}
+  for i, part in ipairs(load) do list[i] = part.amount .. " " .. part.item end
+  return #list > 0 and table.concat(list, ", ") or "nothing"
+end
+
 local function repair(train, trip, load)
+  history.add("train %d: the stops of its trip are put in again", train.id)
   local manual = train.manual_mode
   trip.busy = true -- the events of these changes must not end the trip
   local first, going = remove_stops(train, trip)
@@ -151,6 +160,7 @@ function trips.start(train, from, to, load, small)
   }
   storage.trips[train.id] = trip
   known = known and {}
+  history.add("train %d: trip from %s to %s with %s", train.id, history.stop(from), history.stop(to), plain(load))
   errands.count_use(from)
   trains.changed(train.id)
   local index = (train.get_schedule().get_record_count() or 0) + 1
@@ -166,6 +176,7 @@ function trips.deliver(train, to, load)
     train = train, from = to, to = to, from_name = to.backer_name, to_name = to.backer_name,
     from_rail = to.connected_rail, to_rail = to.connected_rail, load = load, stage = "bring",
   }
+  history.add("train %d: brings %s to %s", train.id, plain(load), history.stop(to))
   storage.trips[train.id] = trip
   known = known and {}
   trains.changed(train.id)
@@ -192,6 +203,7 @@ end
 -- done that before, so it stays.
 -- What is still on the train has to go somewhere else, but not back to "avoid" at once.
 local function finish(id, trip, manual, avoid)
+  history.add("train %d: the trip ends in the stage %s, with %s", id, trip.stage, trip.train.valid and plain(goods.contents(trip.train)) or "the train gone")
   clear_alert(trip)
   storage.trips[id] = nil
   known = known and {}
@@ -204,6 +216,7 @@ end
 -- Ends a trip that can't go on.
 function trips.cancel(id)
   local trip = storage.trips[id]
+  history.add("train %d: the trip can't go on or the player ended it", id)
   local manual = trip.train.valid and trip.train.manual_mode
   if trip.train.valid then
     trip.busy = true
@@ -228,6 +241,7 @@ function trips.follow(id)
   end
   if left.load or left.unload then
     -- The game also switches to manual mode, but only when no stops are left.
+    if (trip.manual or false) ~= train.manual_mode then history.add("train %d: manual mode %s", id, train.manual_mode and "on" or "off") end
     trip.manual = train.manual_mode or nil
     local target, now = left.load and trip.from or trip.to, parts[train.get_schedule().current]
     -- It may be at another stop with the same name, if the player sent it there.
@@ -266,6 +280,7 @@ function trips.follow(id)
     if storage.trains[id] then errands.check_fuel(storage.trains[id]) end
     return
   end
+  if trip.stage ~= before then history.add("train %d: %s", id, trip.stage) end
   if known and trip.stage ~= before then known.to_load = nil end
   -- It moves on, so it isn't late any more. In manual mode the game says that it isn't at the stop, but it still is.
   if trip.stage ~= before and (trip.late or trip.held) then
@@ -301,6 +316,7 @@ function trips.watch(id)
   -- What moves then ends the alert, but the train is still in the way until it leaves.
   local held = late and train.station or trip.held
   if held and not (held.valid and (train.station == held or trains.is_at(train, held))) then held = nil end
+  if late ~= trip.late then history.add(late and "train %d: waits too long in the stage %s, %s" or "train %d: goes on in the stage %s", id, trip.stage, why or "nothing moves") end
   if late ~= trip.late or held ~= trip.held then
     trip.late, trip.held = late, held
     if known then known.held = nil end
@@ -344,6 +360,7 @@ function trips.died(entity)
   if not trip or trip.lost then return end
   trip.lost = true
   local load = goods.contents(train)
+  history.add("train %d: a part of it was destroyed, with %s on the train", train.id, plain(load))
   local to = trip.to.valid and trip.to.backer_name or trip.to_name
   storage.lost[entity.unit_number] = {
     force = entity.force, to = trip.to,
@@ -411,6 +428,7 @@ function trips.changed(train, old_ids)
   for _, id in pairs(old_ids) do
     local trip = storage.trips[id]
     if trip then
+      history.add("train %d: it was changed on its trip and is now train %d", id, train.id)
       local manual = train.manual_mode
       remove_stops(train, trip)
       if not manual then trains.keep_automatic(train) end

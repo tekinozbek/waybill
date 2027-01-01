@@ -657,6 +657,33 @@ return function(test, part)
     end
   end
 
+  -- What a player sends with a bug report, after all of that.
+  local function check_debug_file()
+    local text = hook("call", "debug_file", "text")
+    local function has(what, start) return text:find(what, start, true) ~= nil end
+    same("the file has all parts", { has("Waybill "), has("settings: {[\"waybill-longest-wait\"] = 25}"), has("\n== Stops ("), has("\n== Trains ("), has("\n== Trips ("), has("\n== Errands ("), has("\n== History (") }, { true, true, true, true, true, true, true })
+    local missing = {}
+    for _, stop in pairs(game.train_manager.get_train_stops({})) do
+      if hook("stop", stop) and not has(stop.backer_name .. " #" .. stop.unit_number .. " train-stop [gps=") then missing[#missing + 1] = stop.backer_name end
+    end
+    for _, train in pairs(game.train_manager.get_trains({})) do if not has("\ntrain " .. train.id .. " ") then missing[#missing + 1] = train.id end end
+    same("with all stops and trains", missing, {})
+    local lately = text:find("\n== History (", 1, true)
+    same("and what happened", { has(": trip from ", lately), has(": unloading", lately), has(": the trip ends", lately), has(": goes to the fuel early ", lately), has(": is low on fuel", lately), has(": finds no free depot", lately) }, { true, true, true, true, true, true })
+    local before = -1
+    for _, line in ipairs(hook("call", "history", "lines")) do
+      local tick = tonumber(line:match("^%d+"))
+      if tick < before then same("the history is in order", line, before) end
+      before = tick
+    end
+    -- More than it keeps.
+    for i = 1, 1005 do hook("call", "history", "add", "test %d", i) end
+    local lines = hook("call", "history", "lines")
+    same("the history keeps the last 1,000", { #lines, lines[1]:match("test.*"), lines[1000]:match("test.*") }, { 1000, "test 6", "test 1005" })
+    same("there is a command", commands.commands["waybill-debug"] ~= nil, true)
+    hook("call", "debug_file", "run", {})
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then
@@ -667,6 +694,9 @@ return function(test, part)
       return
     end
     for _, case in ipairs(run) do case(tick) end
-    if tick == 6000 then test.finish(part) end
+    if tick == 6000 then
+      if part == "fair" then check_debug_file() end
+      test.finish(part)
+    end
   end
 end

@@ -272,6 +272,19 @@ Without one, it gets no trips until you unload it. The overview lists such train
 
 If you set a stop to **Not used**, trains already on their way finish their trip.
 
+### Report a bug
+
+Save the game as soon as you see the problem, before you fix anything by hand. Then type
+`/waybill-debug` in the chat. Waybill writes a file to the `script-output` folder of your game,
+with what your stops and trains do now and what happened lately. In multiplayer, only an
+admin can do this.
+
+Open a [new issue](https://github.com/tekinozbek/waybill/issues/new). Say which stop or train it
+is about, what you expected and what happened. Attach the file, and the save if you can. If
+the game stopped with an error, attach `factorio-current.log` too. Issues are public. The
+file contains the names and positions of your stops and trains, your networks and your list
+of mods. The log can show your Factorio user name.
+
 ## See what's happening
 
 Open a stop to see which train is coming or why a line is waiting.

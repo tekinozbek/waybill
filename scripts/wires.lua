@@ -10,6 +10,7 @@
 --   stop.alerted   true while that is shown as an alert
 local goods = require("scripts.goods")
 local alerts = require("scripts.alerts")
+local history = require("scripts.history")
 
 local wires = {}
 
@@ -227,6 +228,7 @@ function wires.check(stop)
     first = first or line.trouble
     if worked then lost = lost or line.trouble end
   end
+  if (lost ~= nil) ~= (stop.alerted ~= nil) then history.add(lost and "stop %s: a wire is unplugged or broken" or "stop %s: the wire is back", history.stop(stop.entity)) end
   stop.trouble = lost or first
   -- Only for wires that worked before.
   alert(stop, lost ~= nil)
