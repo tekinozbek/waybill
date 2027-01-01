@@ -24,6 +24,8 @@
 #   fair   stops and trains that share something: all of them get their turn
 #   waits  buffers that leave things for stations, and loads that wait for a train that is nearly free
 #   shares items that fill a train together, stocks on two wires, and cargo from buffers
+#   swaps  copies the settings of trains and wagons, also in the middle of a trip
+#   upgrades upgraded stops, stops that are set to "Not used", and trains that get a schedule of their own
 #   changes removes, renames and rebuilds things in the middle of a trip
 #   speed  measures the mod with 500 stops and 300 trains
 #   panel  uses the panel as a player would, on player.zip, an empty map that has a player
@@ -288,13 +290,23 @@ run_shares() {
   factorio shares --create "$(win "$work/shares/map.zip")" &&
     factorio shares --benchmark "$(win "$work/shares/map.zip")" --benchmark-ticks 6100
 }
+run_swaps() {
+  prepare swaps
+  factorio swaps --create "$(win "$work/swaps/map.zip")" &&
+    factorio swaps --benchmark "$(win "$work/swaps/map.zip")" --benchmark-ticks 6100
+}
+run_upgrades() {
+  prepare upgrades
+  factorio upgrades --create "$(win "$work/upgrades/map.zip")" &&
+    factorio upgrades --benchmark "$(win "$work/upgrades/map.zip")" --benchmark-ticks 6100
+}
 run_speed() {
   prepare speed
   factorio speed --create "$(win "$work/speed/map.zip")" &&
     factorio speed --benchmark "$(win "$work/speed/map.zip")" --benchmark-ticks 2800
 }
 
-all=${RUNS:-save trips depots panel changes rules choices points goods alerts copies edges mishaps twists waiting parked exact stalled strays rescue fleet stores fair waits shares}
+all=${RUNS:-save trips depots panel changes rules choices points goods alerts copies edges mishaps twists waiting parked exact stalled strays rescue fleet stores fair waits shares swaps upgrades}
 # The game can also crash after the last check.
 # At most four at once, or the computer runs out of memory.
 for run in $all; do

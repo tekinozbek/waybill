@@ -5,6 +5,7 @@ local RUN = require("run")
 local T = require("trips")
 local changes, speed, rules = require("changes"), require("speed"), require("rules")
 local mishaps, twists, waiting, parked = require("mishaps"), require("twists"), require("waiting"), require("parked")
+local swaps = require("swaps")
 local exact, stalled, strays, rescue, fleet = require("exact"), require("stalled"), require("strays"), require("rescue"), require("fleet")
 local choices, points, goods, alerted, copies, edges = require("choices"), require("points"), require("goods"), require("alerts"), require("copies"), require("edges")
 
@@ -1272,7 +1273,7 @@ local function panel_run(tick)
 end
 
 local test = { same = same, hook = hook, say = say, schedule_of = schedule_of, bars = bars, finish = finish }
-local RUNS = { save = save_run, trips = trips_run, depots = depots_run, panel = panel_run, changes = changes(test), speed = speed(test), rules = rules(test), choices = choices(test), points = points(test), goods = goods(test), alerts = alerted(test), copies = copies(test), edges = edges(test), mishaps = mishaps(test), twists = twists(test), waiting = waiting(test), parked = parked(test), exact = exact(test), stalled = stalled(test), strays = strays(test), rescue = rescue(test), fleet = fleet(test, "fleet"), stores = fleet(test, "stores"), fair = fleet(test, "fair"), waits = fleet(test, "waits"), shares = fleet(test, "shares") }
+local RUNS = { save = save_run, trips = trips_run, depots = depots_run, panel = panel_run, changes = changes(test), speed = speed(test), rules = rules(test), choices = choices(test), points = points(test), goods = goods(test), alerts = alerted(test), copies = copies(test), edges = edges(test), mishaps = mishaps(test), twists = twists(test), waiting = waiting(test), parked = parked(test), exact = exact(test), stalled = stalled(test), strays = strays(test), rescue = rescue(test), fleet = fleet(test, "fleet"), stores = fleet(test, "stores"), fair = fleet(test, "fair"), waits = fleet(test, "waits"), shares = fleet(test, "shares"), swaps = swaps(test, "swaps"), upgrades = swaps(test, "upgrades") }
 
 script.on_event(defines.events.on_tick, function(event)
   storage.start = storage.start or event.tick

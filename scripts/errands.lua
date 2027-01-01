@@ -350,11 +350,11 @@ local function places_for(record, kind, near)
   return list
 end
 
--- The depot that this train keeps while it refuels early, and until it goes there. Or else another train takes the last
--- one, and this one stays in the way at the fuel stop.
+-- The depot that this train keeps while it refuels, and until it goes there. Or else another train takes the last one, and
+-- this one stays in the way at the fuel stop. It keeps it too if it gets low on fuel on its way there.
 local function kept_depot(id)
   local unit, record, errand = storage.kept_depots[id], storage.trains[id], storage.errands[id]
-  if unit and record and record.train.valid and not storage.trips[id] and (not errand or errand.early) then return unit end
+  if unit and record and record.train.valid and not storage.trips[id] and (not errand or errand.kind == "fuel") then return unit end
   storage.kept_depots[id] = nil
 end
 
@@ -560,13 +560,28 @@ local function look(record)
     settle(errand)
     watch(errand)
     -- Another place may have a way. The same one is found again when the train can go on.
-    if errand.late and (errand.why == "no-path" or errand.why == "closed") and go(record, errand.kind, nil, errand.early) then return end
+    if errand.late and (errand.why == "no-path" or errand.why == "closed") and go(record, errand.kind, nil, errand.early) then
+      -- The depot that it keeps may have no way from there. Refueling early can wait until there is one.
+      if kept_depot(id) then
+        local now = storage.errands[id]
+        local depot = leads_to_depot(record, now.stop)
+        storage.kept_depots[id] = depot and depot.unit_number
+        if now.early and not depot then errands.drop(id) end
+      end
+      return
+    end
     if errand.kind == "fuel" and errand.settled and not low_on_fuel(record.train) then
       errands.drop(id)
       errand = nil
     end
   end
   if not (errand and errand.kind == "fuel" and not errand.early) then errands.check_fuel(record) end
+  local why = trains.not_free(record)
+  if errand and why == "own-stops" then
+    -- The player gave it a schedule of its own.
+    errands.drop(id)
+    errand = nil
+  end
   if errand and errand.kind == "fuel" then
     if record.thirsty and errand.early then
       errand.early = nil
@@ -575,12 +590,6 @@ local function look(record)
     return
   end
   if errand and errand.kind == "cleanup" then return end
-  local why = trains.not_free(record)
-  if errand and why == "own-stops" then
-    -- The player gave it a schedule of its own.
-    errands.drop(id)
-    errand = nil
-  end
   if why and not errand then storage.kept_depots[id] = nil end
   -- The station where it stands without a trip, if another train may want to go there.
   local here = record.at and storage.stops[record.at] and storage.stops[record.at].entity
