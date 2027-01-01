@@ -226,6 +226,43 @@ return function(test, part)
     end
   end
 
+  -- Stops that are set to "Not used" -------------------------------------------------------------------
+
+  for _, when in pairs({ "pick-up", "loading" }) do
+    cases[#cases + 1] = function()
+      local track = iron(100)
+      hook("points", track.top)
+      put("electric-energy-interface", track.x + 8, track.top.position.y + 13)
+      put("substation", track.x + 6, track.top.position.y + 13)
+      for place = 2, 3 do
+        local point = hook("stop", track.top).points[place].entity
+        local y = math.floor(point.position.y) + 0.5
+        local inserter = put("bulk-inserter", track.x + 1.5, y, EAST)
+        put("steel-chest", track.x + 2.5, y).insert({ name = "iron-plate", count = 2000 })
+        point.get_wire_connector(GREEN, true).connect_to(inserter.get_wire_connector(GREEN, true))
+        inserter.get_or_create_control_behavior().circuit_set_filters = true
+      end
+      hook("points", track.top)
+      local since, got
+      return function(tick)
+        if not since and stage(track.train) == when then
+          since = tick
+          hook("call", "stops", "set_kind", track.top)
+        end
+        if stage(track.train) == "bring" then got = got or track.train.get_item_count("iron-plate") end
+        if stage(track.train) == "unloading" then T.work(track) end
+        if tick == 5900 then
+          same("a stop that is set to \"Not used\" still loads its train, " .. when, { since ~= nil, got ~= nil and got >= 100, hook("unused", track.top.unit_number) }, { true, true, true })
+          local says = 0
+          for _, filter in pairs(track.top.surface.find_entities_filtered({ name = "waybill-wire-point", position = track.top.position, radius = 30 })) do
+            says = says + #(filter.get_control_behavior().get_section(1) and filter.get_control_behavior().get_section(1).filters or {})
+          end
+          same("after that, its wire points say nothing, " .. when, says, 0)
+        end
+      end
+    end
+  end
+
   -- A blueprint with nonsense --------------------------------------------------------------------------
 
   cases[#cases + 1] = function()

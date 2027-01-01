@@ -287,7 +287,8 @@ carried, and the stop asks for it again.
 If a train without a trip has cargo that Waybill didn't order, it goes to a cleanup stop.
 Without one, it gets no trips until you unload it. The overview lists such trains. Trains with an artillery wagon get no trips.
 
-If you set a stop to **Not used**, trains already on their way finish their trip.
+If you set a stop to **Not used**, trains already on their way finish their trip. Its wire points work
+until then.
 
 ### Report a bug
 

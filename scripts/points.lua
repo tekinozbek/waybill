@@ -338,7 +338,7 @@ end
 -- Call this when a train stands at a stop.
 function points.arrive(entity, train)
   local unit, parked = entity.unit_number, storage.parked
-  local stop = storage.stops[unit]
+  local stop = storage.stops[unit] or storage.unused[unit]
   if not stop then return end
   stop.visitor = train
   if parked.has[unit] or not next(stop.points or {}) then return end
@@ -381,12 +381,10 @@ end
 
 -- Gives false when no train is there any more.
 local function update(unit)
-  local stop = storage.stops[unit]
-  if not stop then
-    for _, point in pairs(storage.unused[unit] and storage.unused[unit].points or {}) do say(point, {}, nil) end
-    return false
-  end
-  if not stop.entity.valid then return false end
+  -- At a stop that is set to "Not used", the trips that had begun before still go on.
+  local unused = not storage.stops[unit]
+  local stop = storage.stops[unit] or storage.unused[unit]
+  if not stop or not stop.entity.valid then return false end
   local entity, train = stop.entity, stop.visitor
   local here = train and train.valid and (train.station == entity or trains.is_at(train, entity))
   if not here then
@@ -402,9 +400,9 @@ local function update(unit)
   local unloads = trip and trip.stage == "unloading" and trip.to == entity
   -- At a station, the contents could make the player's inserters load more of the same, so they are only for unloading.
   -- Fuel isn't cargo, so it only counts where trains can be refueled.
-  local fuels = stop.kind == "depot" or stop.kind == "fuel"
-  unloads = unloads or stop.kind == "cleanup"
-  local leaves = trip and not loads and not unloads
+  local fuels = not unused and (stop.kind == "depot" or stop.kind == "fuel")
+  unloads = unloads or not unused and stop.kind == "cleanup"
+  local leaves = (trip or unused) and not loads and not unloads
   if loads then
     for _, planned in ipairs(trip.wagons or {}) do
       if planned.wagon.valid then needs[planned.wagon.unit_number] = planned.load end
