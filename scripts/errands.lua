@@ -8,7 +8,8 @@
 --     has = what was on the train and in its locomotives, changed = when that was new, settled = true if it has been the
 --     same for a while, near = the unit number of the provider whose next trip it waits for, early = true if the train isn't low on fuel yet, and only refuels because it has nothing to do }.
 --     A train at a depot gets no trips before it has settled, so the player can fuel or empty it there.
---   storage.fuel_wanted[index of a team] = the tick when a train that was low on fuel last waited for a free fuel stop
+--   storage.fuel_wanted[unit number of a fuel stop] = the tick when a train that was low on fuel last waited for it
+--   storage.kept_depots[train id] = the unit number of the depot where a train that refuels early goes after that
 --   stop.used and stop.used_at = how much trains came to load at this stop lately, and when that was counted
 --   storage.busiest = the stations where trains load most, as a list of { unit, force, surface, x, y, used }, made new in
 --     each round
@@ -38,7 +39,7 @@ local LOW = 1 / 4 -- of the fuel that fits
 errands.LOW = LOW
 local EARLY = 1 / 2 -- below this, a train with nothing to do refuels
 local USED = 1 / 8 -- that a train has to use before it refuels early again. A fuel stop may not fill it up.
-local QUEUE = 600 -- ticks in which no train refuels early after one that is low on fuel had to wait
+local QUEUE = 600 -- ticks in which no train refuels early at a fuel stop after one that is low on fuel had to wait for it
 local MOST_TRIES = 3 -- places that are checked for one train in one round. The last one is whichever had to wait longest
 -- for that.
 
@@ -53,6 +54,7 @@ function errands.init()
   storage.places.cleanup = storage.places.cleanup or {}
   storage.at = storage.at or {}
   storage.fuel_wanted = storage.fuel_wanted or {}
+  storage.kept_depots = storage.kept_depots or {}
 end
 
 local function find_places()
@@ -342,11 +344,23 @@ local function places_for(record, kind, near)
   return list
 end
 
+-- The depot that this train keeps while it refuels early, and until it goes there. Or else another train takes the last
+-- one, and this one stays in the way at the fuel stop.
+local function kept_depot(id)
+  local unit, record, errand = storage.kept_depots[id], storage.trains[id], storage.errands[id]
+  if unit and record and record.train.valid and not storage.trips[id] and (not errand or errand.early) then return unit end
+  storage.kept_depots[id] = nil
+end
+
 -- One train for each stop. "claimed" has the unit numbers of stops that another train is going to.
 local function claimed_by_others(train)
   local claimed = {}
   for id, errand in pairs(storage.errands) do
     if id ~= train.id and errand.stop.valid then claimed[errand.stop.unit_number] = true end
+  end
+  for id in pairs(storage.kept_depots) do
+    local unit = id ~= train.id and kept_depot(id)
+    if unit then claimed[unit] = true end
   end
   return claimed
 end
@@ -367,11 +381,12 @@ local function taken(entity, train, claimed)
 end
 
 -- The places to try now: the best ones that aren't known to have no way, and the one that waited longest. The train
--- can't stay at "avoid".
-local function to_try(record, kind, avoid, near)
+-- can't stay at "avoid". With "early", it leaves fuel stops alone that a train with less fuel waits for.
+local function to_try(record, kind, avoid, near, early)
   local train, claimed, list, oldest, since = record.train, claimed_by_others(record.train), {}, nil, nil
   local function is_free(entity)
-    return entity ~= avoid and not taken(entity, train, claimed)
+    local wanted = early and storage.fuel_wanted[entity.unit_number]
+    return entity ~= avoid and not (wanted and game.tick - wanted < QUEUE) and not taken(entity, train, claimed)
   end
   for _, place in ipairs(places_for(record, kind, near)) do
     local entity = place.stop.entity
@@ -387,8 +402,8 @@ local function to_try(record, kind, avoid, near)
   return list
 end
 
-local function find(record, kind, avoid, near)
-  for _, entity in ipairs(to_try(record, kind, avoid, near)) do
+local function find(record, kind, avoid, near, early)
+  for _, entity in ipairs(to_try(record, kind, avoid, near, early)) do
     if trains.remember_way(record, entity.unit_number, trains.can_reach(record.train, { entity })) then return entity end
   end
 end
@@ -408,7 +423,7 @@ end
 local function go(record, kind, avoid, early)
   -- With cargo or without fuel, it gets no trip, so it doesn't matter where it waits.
   local near = kind == "depot" and not record.away and not record.thirsty and needed_at(record) or nil
-  local entity = find(record, kind, avoid, near)
+  local entity = find(record, kind, avoid, near, early)
   if entity then send(record, entity, kind, early, near) end
   return entity ~= nil
 end
@@ -423,23 +438,20 @@ function errands.clean(record)
   return go(record, "cleanup")
 end
 
--- If a train at this fuel stop could go on to a free depot.
+-- The free depot that a train at this fuel stop could go on to, or nil.
 local function leads_to_depot(record, entity)
   local facts, stop = trains.facts(record), storage.stops[entity.unit_number]
   for _, depot in ipairs(to_try(record, "depot")) do
     local key = trains.way_key(depot, facts)
-    if trains.is_new_way(trains.no_way_since(stop, key)) and trains.remember_way(stop, key, trains.way_on(facts, entity, depot) ~= nil) then return true end
+    if trains.is_new_way(trains.no_way_since(stop, key)) and trains.remember_way(stop, key, trains.way_on(facts, entity, depot) ~= nil) then return depot end
   end
-  return false
 end
 
--- A train that is low on fuel finds no free fuel stop. If one would do, it is in use, and others must not take it early.
+-- A train that is low on fuel finds no free fuel stop. Those that would do are in use or closed, and others must not take
+-- them early when that changes.
 local function wait_for_fuel(record)
   for _, place in ipairs(places_for(record, "fuel")) do
-    if trains.no_way_since(record, place.unit) == 0 then
-      storage.fuel_wanted[record.train.front_stock.force.index] = game.tick
-      return
-    end
+    if trains.no_way_since(record, place.unit) == 0 then storage.fuel_wanted[place.unit] = game.tick end
   end
 end
 
@@ -448,11 +460,11 @@ end
 local function refuel_early(record)
   local fuel = errands.fuel(record.train)
   if not fuel or fuel >= EARLY or (record.filled and fuel > record.filled - USED) then return false end
-  local wanted = storage.fuel_wanted[record.train.front_stock.force.index]
-  if wanted and game.tick - wanted < QUEUE then return false end
-  local entity = find(record, "fuel")
-  if not (entity and leads_to_depot(record, entity)) then return false end
+  local entity = find(record, "fuel", nil, nil, true)
+  local depot = entity and leads_to_depot(record, entity)
+  if not depot then return false end
   send(record, entity, "fuel", true)
+  storage.kept_depots[record.id] = depot.unit_number
   return true
 end
 
@@ -515,6 +527,8 @@ function errands.start_round()
   for id, errand in pairs(storage.errands) do
     if not errand.train.valid then storage.errands[id] = nil end
   end
+  for id in pairs(storage.kept_depots) do kept_depot(id) end
+  for unit, tick in pairs(storage.fuel_wanted) do if game.tick - tick >= QUEUE then storage.fuel_wanted[unit] = nil end end
   for unit in pairs(storage.at) do if not storage.stops[unit] then storage.at[unit] = nil end end
 end
 
@@ -557,6 +571,7 @@ function errands.look(record)
     errands.drop(id)
     errand = nil
   end
+  if why and not errand then storage.kept_depots[id] = nil end
   -- The station where it stands without a trip, if another train may want to go there.
   local here = record.at and storage.stops[record.at] and storage.stops[record.at].entity
   if here and not (here.valid and storage.stops[record.at].kind == "station" and errands.occupant(here) == record) then here = nil end
@@ -578,9 +593,12 @@ function errands.look(record)
     refuel_early(record)
   elseif why or errand then
     record.resting = nil
-  elseif record.resting or wanted then
-    -- It had a whole round to get a trip.
-    if not refuel_early(record) and not go(record, "depot", here) then record.stuck = true end
+  elseif record.resting or wanted or kept_depot(id) then
+    -- It had a whole round to get a trip. After an early refuel, it goes to its depot at once, and can get one on the way.
+    if not refuel_early(record) then
+      if not go(record, "depot", here) then record.stuck = true end
+      storage.kept_depots[id] = nil
+    end
   else
     record.resting = true
   end

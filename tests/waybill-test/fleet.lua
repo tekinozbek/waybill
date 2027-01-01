@@ -586,6 +586,39 @@ return function(test, part)
     return train, chests
   end)
 
+  -- One fuel stop and one depot. The train that refuels early keeps the depot, or else the other one takes it, and both wait
+  -- for each other.
+  cases[#cases + 1] = function()
+    local track = next_track()
+    local ids = { [track.network] = true }
+    local early, low = train_of(LONG, track.x, 2, NORTH, ids), train_of(LONG, track.x, 33, NORTH, ids)
+    T.fuel(early, 60)
+    T.fuel(low, 20)
+    local fuel, depot = halfway(track, "fuel", -5), halfway(track, "depot", -45)
+    early.manual_mode = false
+    return function(tick)
+      if early.station == fuel and low.manual_mode then low.manual_mode = false end
+      if tick == 5900 then
+        same("a train that refuels early doesn't get stuck at the fuel stop", { errand(early) and errand(early).stop == depot, hook("record", early).stuck }, { true, nil })
+        same("so the one that is low on fuel gets its turn", { low.manual_mode, hook("call", "errands", "fuel", low) > 0.5 }, { false, true })
+      end
+    end
+  end
+
+  -- A train that is low on fuel waits for a fuel stop that is closed. Others have a fuel stop of their own.
+  cases[#cases + 1] = function()
+    local one, two = T.track(next_track_index()), T.track(next_track_index())
+    T.fuel(one.train, 20)
+    T.fuel(two.train, 60)
+    halfway(one, "fuel", -35).trains_limit = 0
+    for _, track in pairs({ one, two }) do halfway(track, "depot", 30, true) end
+    local fuel, early = halfway(two, "fuel", -35), false
+    return function(tick)
+      early = early or errand(two.train) and errand(two.train).stop == fuel
+      if tick == 2000 then same("a train that waits for a closed fuel stop keeps nobody else away", { early, hook("record", one.train).thirsty }, { true, true }) end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then

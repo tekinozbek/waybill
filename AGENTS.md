@@ -37,7 +37,8 @@ These were decided with the owner. Don't change them without asking.
   and waits at the platform, where inserters can already work on it.
 - A train with less than a quarter of its fuel gets no trip, even without a fuel stop. The distance doesn't count.
 - An idle train with less than half of its fuel goes to a free fuel stop, if it can go on to a depot from there. It still gets
-  trips on its way there. Trains that are low on fuel come first.
+  trips on its way there. Trains that are low on fuel come first at the fuel stops that they can use. It keeps the depot
+  until it goes there, or else two trains could wait for each other.
 - The items that one stop requests take turns. Of equally urgent loads, the one with the item that has waited longest goes
   first, before the priority of the provider and the size of the load. Within a train, that item is loaded first too. A
   load is only an item's turn if it brings at least half of what the best load could bring of it now.
