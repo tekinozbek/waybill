@@ -245,7 +245,9 @@ them. Networks are copied by name. If you don't have a network with that name,
 Waybill makes it.
 
 You can also copy settings from one stop to another, or networks from one
-locomotive to another, with the game's own copy and paste.
+locomotive to another, with the game's own copy and paste. The other train doesn't get the trip, and
+it goes on with its own. A wagon gets your own filters and red bar, also while
+its train loads.
 
 In a blueprint with parameters, the items in Waybill's lines stay as they are. Change
 them after you build it.

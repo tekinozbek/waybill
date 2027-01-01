@@ -72,6 +72,8 @@ These were decided with the owner. Don't change them without asking.
   each other. That counts for all that a station still wants, also if a train is in its way, and once for a stock that
   several stops provide. Items that fill a train only together are kept too. Cargo that comes from a buffer never goes to
   another one, also after its trip has ended early.
+- Settings that are copied from a train or wagon never have what Waybill added for a trip: no temporary stops, no blocked
+  slots. What the other one does goes on.
 - A player's own stop in the schedule ends any errand, also at a fuel stop or a cleanup stop.
 - The mod follows the priority and the train limit in the game's own train stop window.
 - Everything is on all networks until the player limits it. No network means all, never none.

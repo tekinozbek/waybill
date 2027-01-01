@@ -48,7 +48,137 @@ return function(test, part)
     hook("event", "on_entity_settings_pasted", { source = from, destination = to })
   end
 
+  -- Copied locomotives ---------------------------------------------------------------------------------
+
+  -- From a train on a trip, and from one at a depot. The other train gets the networks, and the player's own stop.
+  for _, from in pairs({ "trip", "depot", "own stop" }) do
+    cases[#cases + 1] = function()
+      local track = from == "trip" and iron(1000) or next_track()
+      if from == "depot" then halfway(track, "depot", -20) end
+      local second = T.train(track.x, 36)
+      if from == "own stop" then
+        track.train.manual_mode = true
+        track.train.get_schedule().add_record({ station = track.bottom.backer_name, wait_conditions = { { type = "time", ticks = 60 } } })
+      end
+      local done
+      return function(tick)
+        local ready = from == "trip" and stage(track.train) == "pick-up" or from == "depot" and errand(track.train) or from == "own stop" and tick == 100
+        if ready and not done then
+          done = true
+          second.manual_mode = false
+          local before = #records(track.train)
+          paste(track.train.carriages[1], second.carriages[1])
+          same("step the first train has stops, " .. from, before > 0, true)
+          same("a copied train gets no stops from Waybill, " .. from, records(second), from == "own stop" and { track.bottom.backer_name } or {})
+          same("but it gets the networks, " .. from, { hook("settings", second).networks, second.manual_mode }, { { [track.network] = true }, false })
+          same("and the first one goes on, " .. from, #records(track.train), before)
+        end
+        if tick == 5900 then same("step the train was copied, " .. from, done, true) end
+      end
+    end
+  end
+
+  -- The train that gets the settings is on a trip, or at a depot. It goes on with that.
+  for _, when in pairs({ "pick-up", "loading", "bring", "unloading" }) do
+    cases[#cases + 1] = function()
+      local source, track = iron(1000), iron(1000)
+      source.top_chest.clear_items_inside()
+      halfway(source, "depot", -20)
+      local done
+      return function(tick)
+        T.work(track)
+        if not done and stage(track.train) == when and errand(source.train) then
+          done = true
+          paste(source.train.carriages[1], track.train.carriages[1])
+          same("a train on a trip keeps it when settings are copied to it, " .. when, { trip(track.train) ~= nil, track.train.manual_mode }, { true, false })
+          hook("join", track.train, { [track.network] = true })
+        end
+        if tick == 5900 then
+          same("and it ends that trip, " .. when, { done, track.bottom_chest.get_item_count("iron-plate"), trip(track.train), records(track.train) }, { true, 1000, nil, {} })
+        end
+      end
+    end
+  end
+
+  -- Copied wagons --------------------------------------------------------------------------------------
+
+  local function slots(wagon)
+    local inventory, filters = wagon.get_inventory(CARGO), {}
+    for i = 1, #inventory do
+      local filter = inventory.get_filter(i)
+      if filter then filters[#filters + 1] = i .. " " .. (filter.name or "?") end
+    end
+    return { inventory.get_bar(), filters }
+  end
+  local function own(wagon, bar, slot, item)
+    local inventory = wagon.get_inventory(CARGO)
+    inventory.set_bar(bar)
+    if slot then inventory.set_filter(slot, item) end
+  end
+  cases[#cases + 1] = function()
+    local source, idle, busy = iron(1000), next_track(), iron(600)
+    for _, wagon in pairs(source.train.cargo_wagons) do own(wagon, 31, 3, "coal") end
+    local done, marked
+    return function(tick)
+      if stage(source.train) == "loading" and stage(busy.train) == "loading" and not done then
+        done = true
+        same("step the wagon is blocked", slots(source.train.cargo_wagons[1])[1] < 31, true)
+        local before = slots(busy.train.cargo_wagons[1])
+        paste(source.train.cargo_wagons[1], idle.train.cargo_wagons[1])
+        paste(source.train.cargo_wagons[1], busy.train.cargo_wagons[1])
+        same("a copied wagon gets what the player has set", slots(idle.train.cargo_wagons[1]), { 31, { "3 coal" } })
+        same("a wagon that loads keeps what Waybill has blocked", slots(busy.train.cargo_wagons[1]), before)
+        -- The other way around.
+        own(idle.train.cargo_wagons[2], 21, 5, "wood")
+        paste(idle.train.cargo_wagons[2], busy.train.cargo_wagons[2])
+
+        local inventory = game.create_inventory(1)
+        inventory[1].set_stack("blueprint")
+        local p = source.train.front_stock.position
+        local map = inventory[1].create_blueprint({ surface = surface(), force = "player", area = { { p.x - 5, p.y - 30 }, { p.x + 5, p.y + 30 } }, include_trains = true, include_station_names = true })
+        marked = { records = 0, wagons = {} }
+        local cars = #source.train.carriages
+        hook("call", "copies", "mark", inventory[1], map)
+        local found = 0
+        for _, one in pairs(inventory[1].get_blueprint_entities()) do
+          if one.name == "cargo-wagon" then
+            local filters = {}
+            for _, filter in pairs(one.inventory and one.inventory.filters or {}) do filters[#filters + 1] = filter.index .. " " .. filter.name end
+            marked.wagons[#marked.wagons + 1] = { one.inventory and one.inventory.bar, filters }
+          end
+          if one.name == "cargo-wagon" or one.name == "locomotive" then found = found + 1 end
+          if one.name == "train-stop" then marked.stop = one.tags and one.tags.waybill and one.tags.waybill.kind end
+        end
+        same("a blueprint has what the player has set", { marked.wagons, found, marked.stop }, { { { 31, { "3 coal" } }, { 31, { "3 coal" } } }, cars, "station" })
+        inventory.destroy()
+      end
+      if done then T.work(source) T.work(busy) end
+      if tick == 5900 then
+        same("step both trains have loaded", { done, source.bottom_chest.get_item_count("iron-plate"), busy.bottom_chest.get_item_count("iron-plate") }, { true, 1000, 600 })
+        same("after the trip, the wagon has the copied settings", { slots(busy.train.cargo_wagons[1]), slots(busy.train.cargo_wagons[2]) }, { { 31, { "3 coal" } }, { 21, { "5 wood" } } })
+        same("and the first one its own", slots(source.train.cargo_wagons[1]), { 31, { "3 coal" } })
+      end
+    end
+  end
+
   local first_upgrade = #cases + 1
+  -- A blueprint with nonsense --------------------------------------------------------------------------
+
+  cases[#cases + 1] = function()
+    return function(tick)
+      if tick ~= 50 then return end
+      for i, nonsense in ipairs({ 5, "x", true }) do
+        local inventory = game.create_inventory(1)
+        inventory[1].set_stack("blueprint")
+        local ghost = put("entity-ghost", 381, -60 + i * 6, NORTH, { inner_name = "train-stop" })
+        ghost.tags = { waybill = nonsense }
+        local map = inventory[1].create_blueprint({ surface = surface(), force = "player", area = { { 376, -63 + i * 6 }, { 385, -57 + i * 6 } } })
+        same("nonsense in a blueprint stops nothing " .. i, { pcall(hook, "call", "copies", "mark", inventory[1], map) }, { true })
+        inventory.destroy()
+      end
+    end
+  end
+
   -- Trains that get a schedule of their own ------------------------------------------------------------
 
   for _, kind in pairs({ "cleanup", "fuel", "depot" }) do

@@ -503,6 +503,56 @@ local function still_exists(filter)
   return (not name or prototypes.item[name] ~= nil) and (not quality or prototypes.quality[quality] ~= nil)
 end
 
+-- If this filter is still the one from Waybill. The player may have changed it in the meantime.
+local function is_ours(filter, slot)
+  return filter ~= nil and filter.name ~= nil and goods.key(filter) == slot.item and (filter.comparator or "=") == "="
+end
+
+-- What is set in a wagon now: { bar = nil if nothing is blocked, filters = { [slot] = filter } }.
+function trains.slots_now(wagon)
+  local inventory, filters = wagon.get_inventory(CARGO), {}
+  for i = 1, inventory.supports_filters() and #inventory or 0 do filters[i] = inventory.get_filter(i) end
+  local bar = inventory.supports_bar() and inventory.get_bar() or nil
+  return { bar = bar and bar <= #inventory and bar or nil, filters = filters }
+end
+
+-- The same, but as the player has set it. "bars" is from the trip of the train, or nil.
+function trains.own_slots(wagon, bars)
+  local now = trains.slots_now(wagon)
+  for _, old in pairs(bars or {}) do
+    if old.wagon == wagon then
+      now.bar = old.bar and old.bar <= old.size and old.bar or nil
+      for _, slot in ipairs(old.reserved) do
+        if is_ours(now.filters[slot.slot], slot) then now.filters[slot.slot] = slot.old and still_exists(slot.old) and slot.old or nil end
+      end
+      return now, old
+    end
+  end
+  return now
+end
+
+-- The player copied these settings to a wagon. While a trip blocks its slots, it gets them at the end of that. "before" is
+-- what was set in it just before.
+function trains.set_slots(wagon, want, old, before)
+  local inventory = wagon.get_inventory(CARGO)
+  local size, ours = #inventory, {}
+  local function set_bar(bar) if not inventory.supports_bar() then return elseif bar and bar <= size then inventory.set_bar(bar) else inventory.set_bar() end end
+  set_bar((old and before or want).bar)
+  if old then
+    old.bar, old.size = inventory.supports_bar() and (want.bar or size + 1) or nil, size
+    for _, slot in ipairs(old.reserved) do ours[slot.slot] = slot end
+  end
+  for i = 1, inventory.supports_filters() and size or 0 do
+    local now, new = old and before.filters[i], want.filters[i]
+    inventory.set_filter(i, now or new)
+    if now and ours[i] then
+      ours[i].old = new
+    elseif now and now.name then
+      old.reserved[#old.reserved + 1] = { slot = i, item = goods.key(now), old = new }
+    end
+  end
+end
+
 function trains.free_slots(undo)
   for _, old in pairs(undo) do
     if old.wagon.valid then
@@ -515,7 +565,7 @@ function trains.free_slots(undo)
         -- If the player changed the filter in the meantime, it stays.
         -- A filter may have no item, and another mod may have made the wagon smaller.
         local filter = inventory.supports_filters() and slot.slot <= #inventory and inventory.get_filter(slot.slot)
-        if filter and filter.name and goods.key(filter) == slot.item and (filter.comparator or "=") == "=" then
+        if filter and is_ours(filter, slot) then
           inventory.set_filter(slot.slot, slot.old and still_exists(slot.old) and slot.old or nil)
         end
       end

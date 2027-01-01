@@ -138,11 +138,13 @@ local function plain(load)
   return #list > 0 and table.concat(list, ", ") or "nothing"
 end
 
-local function repair(train, trip, load)
+-- "again" is true if they aren't there any more, and the train should go on with its trip.
+local function repair(train, trip, load, again)
   history.add("train %d: the stops of its trip are put in again", train.id)
   local manual = train.manual_mode
   trip.busy = true -- the events of these changes must not end the trip
   local first, going = remove_stops(train, trip)
+  if again and not first then first, going = (train.get_schedule().get_record_count() or 0) + 1, true end
   trip.from_name, trip.to_name = trip.from.valid and trip.from.backer_name or trip.from_name, trip.to.backer_name
   trip.from_rail, trip.to_rail = trip.from.valid and trip.from.connected_rail or nil, trip.to.connected_rail
   add_stops(train, trip, first, going, load)
@@ -392,6 +394,24 @@ function trips.renamed(entity)
   for id, trip in pairs(storage.trips) do
     if trip.from == entity or trip.to == entity then trips.follow(id) end
   end
+end
+
+-- The player copies the schedule of a train to this one. Its own trip must not end because of that, see trips.paste.
+function trips.before_paste(train)
+  local trip = storage.trips[train.id]
+  if trip then trip.busy = true end
+end
+
+-- Then the trip of the other train must not come with it, and the one that it has goes on.
+function trips.paste(from, train)
+  local other, trip = storage.trips[from.id], storage.trips[train.id]
+  if other then remove_stops(train, other) end
+  if not trip then return end
+  trip.busy = nil
+  local load = trips.is_loading(trip)
+  if not (trip.to.valid and trip.to.connected_rail) or load and not (trip.from.valid and trip.from.connected_rail) then return trips.cancel(train.id) end
+  repair(train, trip, load, true)
+  trips.follow(train.id)
 end
 
 -- A mod that made an item may be gone.

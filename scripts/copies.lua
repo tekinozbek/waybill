@@ -11,6 +11,8 @@ local wires = require("scripts.wires")
 local amounts = require("scripts.amounts")
 local points = require("scripts.points")
 local goods = require("scripts.goods")
+local trips = require("scripts.trips")
+local errands = require("scripts.errands")
 
 local copies = {}
 
@@ -108,13 +110,46 @@ function copies.unpack(entity, data, alone)
   return true
 end
 
+local function bars_of(wagon)
+  local trip = wagon.train and storage.trips[wagon.train.id]
+  return trip and trip.bars
+end
+
+-- While a train loads, the slots that Waybill blocked are in the blueprint too. The wagons get the player's own instead.
+local function free_wagons(blueprint, wagons)
+  if not next(wagons) then return end
+  local entities = blueprint.get_blueprint_entities() or {}
+  for _, entity in pairs(entities) do
+    local own = wagons[entity.entity_number]
+    if own then
+      local filters = {}
+      for i, filter in pairs(own.filters) do
+        filters[#filters + 1] = { index = i, name = filter.name, quality = filter.quality, comparator = filter.comparator }
+      end
+      local inventory = entity.inventory or {}
+      inventory.bar, inventory.filters = own.bar, #filters > 0 and filters or nil
+      entity.inventory = next(inventory) and inventory or nil
+    end
+  end
+  blueprint.set_blueprint_entities(entities)
+end
+
 -- Writes the settings into a new blueprint. "mapping" says which entity each number in the blueprint is.
 function copies.mark(blueprint, mapping)
+  local wagons = {}
+  for index, entity in pairs(mapping) do
+    if entity.valid and entity.type == "cargo-wagon" then
+      local own, old = trains.own_slots(entity, bars_of(entity))
+      if old then wagons[index] = own end
+    end
+  end
+  free_wagons(blueprint, wagons)
   for index, entity in pairs(mapping) do
     if entity.valid then
       local data = entity.type == "entity-ghost" and entity.tags and entity.tags[TAG] or entity.type == "train-stop" and copies.pack(entity)
         or points.is_point(entity) and points.pack(entity)
       -- Only the stop that was destroyed had these wires.
+      if type(data) ~= "table" then data = nil end -- a player can write anything there
       for _, line in pairs(data and type(data.lines) == "table" and data.lines or {}) do if type(line) == "table" then line.worked = nil end end
       if data then blueprint.set_blueprint_entity_tag(index, TAG, data) end
     end
@@ -140,13 +175,38 @@ function copies.built(entity, tags)
   return tags ~= nil and copies.unpack(entity, tags[TAG])
 end
 
+-- A player is about to copy the settings of one entity to another. The game tells this and the end of it in the same tick.
+local pasting = {}
+function copies.before_paste(source, destination)
+  pasting = {}
+  if destination.type == "cargo-wagon" then pasting.slots = trains.slots_now(destination) end
+  if source.type ~= "locomotive" or destination.type ~= "locomotive" or source.train == destination.train then return end
+  local train = destination.train
+  pasting.manual = train.manual_mode
+  trips.before_paste(train)
+  errands.drop(train.id) -- it gets a new one in its next turn
+end
+
 -- A player copied the settings of one entity to another. The trains of a group already share theirs.
 function copies.pasted(source, destination, cloned)
   if source.type == "train-stop" and destination.type == "train-stop" then
     local data = copies.pack(source)
     return data ~= nil and copies.unpack(destination, data, not cloned)
   end
-  if source.type ~= "locomotive" or destination.type ~= "locomotive" or source.force ~= destination.force then return false end
+  if source.type == "cargo-wagon" and destination.type == "cargo-wagon" then
+    local own, busy = trains.own_slots(source, bars_of(source))
+    local _, old = trains.own_slots(destination, bars_of(destination))
+    if (busy or old) and source ~= destination then trains.set_slots(destination, own, old, pasting.slots) end
+    return false
+  end
+  if source.type ~= "locomotive" or destination.type ~= "locomotive" then return false end
+  -- The game copies the schedule too, but the stops from Waybill are only for the other train.
+  local from, train = source.train, destination.train
+  if from == train then return false end
+  trips.paste(from, train)
+  errands.paste(from, train)
+  if not pasting.manual then trains.keep_automatic(train) end
+  if source.force ~= destination.force then return false end
   local ids = {}
   for id in pairs(trains.settings(trains.sync(source.train)).networks) do ids[id] = true end
   trains.settings(trains.sync(destination.train)).networks = ids

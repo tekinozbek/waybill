@@ -291,6 +291,12 @@ function errands.renamed(entity)
   end
 end
 
+-- The player copied the schedule of a train to another one. The errand must not come with it.
+function errands.paste(from, train)
+  local errand = storage.errands[from.id]
+  if errand then remove_stops(train, errand) end
+end
+
 -- A wagon was added to or removed from a train.
 function errands.changed(train, old_ids)
   for _, id in pairs(old_ids) do

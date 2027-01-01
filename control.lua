@@ -93,6 +93,7 @@ end
 script.on_event(defines.events.on_blueprint_settings_pasted, function(event)
   if event.tags then update(event.entity, copies.unpack, event.entity, event.tags.waybill) end
 end)
+script.on_event(defines.events.on_pre_entity_settings_pasted, function(event) copies.before_paste(event.source, event.destination) end)
 script.on_event(defines.events.on_entity_settings_pasted, function(event)
   if event.destination.type == "locomotive" then
     if copies.pasted(event.source, event.destination) then panel.draw_all() end
