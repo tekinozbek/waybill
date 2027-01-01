@@ -100,6 +100,14 @@ local function wait_for_turn(...)
   return why
 end
 
+-- Without this, a train would come for the few items that an inserter holds. What has left the train may also be used up
+-- already. So if a load has a smallest size, this only counts as much as the inserters at all wagons can hold.
+local MOST_IN_HANDS = 400 -- for each wagon
+local function is_in_hands(stop, item, space, smallest)
+  if smallest and space > MOST_IN_HANDS * select(2, stop.size:gsub("C", "")) then return false end
+  return space <= trips.in_hands(stop, item)
+end
+
 -- What is still to come for a line where the player typed an amount. Gives a need, or the reason why there is
 -- none.
 local function need_of(stop, line)
@@ -109,7 +117,7 @@ local function need_of(stop, line)
   if space <= 0 and stock < line.room then
     return nil, reason(0, "fine", "waybill.enough-shared", number(stock), number(line.room), number(coming))
   end
-  if space <= 0 then return nil, reason(0, "fine", "waybill.enough", number(stock), number(line.room)) end
+  if space <= 0 or is_in_hands(stop, item, space, true) then return nil, reason(0, "fine", "waybill.enough", number(stock), number(line.room)) end
   local stack = goods.stack(item) or 1
   if full_stacks(space, item) == 0 then return nil, reason(0, "fine", "waybill.under-a-stack", number(space), number(stack)) end
   return {
@@ -137,8 +145,7 @@ local function needs_by_wire(stop, line)
     else
       wanted[item] = count
       local smallest, mistake = amounts.of(line, "smallest", item)
-      -- Without a smallest load, a train would come for the few items that an inserter holds.
-      if space > 0 and not smallest and space <= trips.in_hands(stop, item) then space = 0 end
+      if space > 0 and is_in_hands(stop, item, space, smallest) then space = 0 end
       if space > 0 and mistake then
         mistakes[#mistakes + 1] = no_math(item, "smallest")
       elseif space > 0 then

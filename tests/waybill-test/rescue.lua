@@ -211,6 +211,55 @@ return function(test)
     end
   end
 
+  -- A stop wants 10 artillery shells, which don't stack, and a slow inserter unloads them. One track has a typed request, and
+  -- one has a request by wire.
+  cases[#cases + 1] = function()
+    local list = {}
+    for i = 1, 2 do
+      local track = next_track()
+      list[i] = track
+      track.top_chest.insert({ name = "artillery-shell", count = 40 })
+      T.lines(track, "top", { { way = "provide", item = "artillery-shell" } })
+      track.bottom_chest.destroy()
+      local y = track.bottom.position.y - 10
+      put("electric-energy-interface", track.x - 8, y - 6)
+      put("substation", track.x - 6, y - 2)
+      track.chests = {}
+      for j, dy in ipairs({ 0.5, -6.5 }) do
+        put("inserter", track.x - 1.5, y + dy, EAST)
+        track.chests[j] = put("steel-chest", track.x - 2.5, y + dy)
+      end
+      join(track.chests[1], track.bottom)
+      join(track.chests[1], track.chests[2])
+      if i == 1 then
+        T.lines(track, "bottom", { { way = "request", item = "artillery-shell", room = 10, smallest = 1 } })
+      else
+        local asks = put("constant-combinator", track.x - 4, 50)
+        join(asks, track.bottom, GREEN)
+        asks.get_or_create_control_behavior().get_section(1).set_slot(1, { value = { type = "item", name = "artillery-shell", quality = "normal" }, min = 10 })
+        T.lines(track, "bottom", { { way = "request", whole = true, wanted = { green = true }, stock = { red = true }, smallest = 1 } })
+      end
+      track.loads = {}
+    end
+    return function(tick)
+      for i, track in ipairs(list) do
+        once("shells " .. i, stage(track.train) == "unloading", function() second(track, -10) end)
+        for _, train in pairs({ track.train, track.second }) do
+          local now = trip(train)
+          if now then track.loads[train.id .. " " .. now.load[1].amount] = now.load[1].amount end
+          local more = now and now.stage == "loading" and train.station == track.top and now.load[1].amount - train.get_item_count("artillery-shell") or 0
+          if more > 0 then track.top_chest.remove_item({ name = "artillery-shell", count = train.insert({ name = "artillery-shell", count = more }) }) end
+        end
+        if tick == 6000 then
+          local amounts, got = {}, 0
+          for _, amount in pairs(track.loads) do amounts[#amounts + 1] = amount end
+          for _, chest in pairs(track.chests) do got = got + chest.get_item_count("artillery-shell") end
+          same("no train comes for a shell in an inserter, request " .. i, { amounts, got }, { { 10 }, 10 })
+        end
+      end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then
