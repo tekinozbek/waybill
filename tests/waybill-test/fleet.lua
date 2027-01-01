@@ -78,6 +78,54 @@ return function(test)
     end
   end
 
+  -- The track goes around a long bend. The train next to the provider on the map has the longer way.
+  cases[#cases + 1] = function()
+    local ids = network("Bend")
+    local surface = game.surfaces["trips"]
+    local x = 361
+    local rail = nil
+    for y = 77, -41, -2 do rail = put("straight-rail", x, y, NORTH) end
+    -- Half a circle to the left, and back down.
+    local head = rail.get_rail_end(defines.rail_direction.front)
+    if head.location.position.y > rail.position.y then head.flip_direction() end
+    local function go_on(pick)
+      local best
+      for _, option in pairs(head.get_rail_extensions("rail")) do if not best or pick(option.goal, best.goal) then best = option end end
+      local new = assert(surface.create_entity({ name = best.name, position = best.position, direction = best.direction, force = "player" }), "no rail")
+      for _, side in pairs({ defines.rail_direction.front, defines.rail_direction.back }) do
+        local other = new.get_rail_end(side)
+        local at = other.location.position
+        if at.x == best.goal.position.x and at.y == best.goal.position.y then head = other end
+      end
+    end
+    local function left(a, b) return (a.direction - head.location.direction + 8) % 16 < (b.direction - head.location.direction + 8) % 16 end
+    local turns = 0
+    while head.location.direction ~= SOUTH and turns < 20 do
+      go_on(left)
+      turns = turns + 1
+    end
+    assert(head.location.direction == SOUTH, "no bend")
+    local function straight(a) return a.direction == SOUTH and a.position.x == head.location.position.x end
+    while head.location.position.y < 70 do go_on(straight) end
+    local west = head.location.position.x
+    -- The provider is at the south end of the first leg, and the other stop is further north there.
+    local from = stop_at("Bend from", "station", x - 2, 75, SOUTH, ids)
+    local to = stop_at("Bend to", "station", x + 2, -38, NORTH, ids)
+    chest_at(from, -1.5, 0).insert({ name = "iron-plate", count = 1000 })
+    chest_at(to, 1.5, 0)
+    hook("set", from, { lines = { { id = 1, way = "provide", item = "iron-plate", hold = 0, room = 0 } } })
+    local near, far = train_of(LONG, west, 40, NORTH, ids), train_of(LONG, x, 0, NORTH, ids)
+    return function(tick)
+      if tick == 2 then
+        local a, b = hook("call", "trains", "way_to", near, from), hook("call", "trains", "way_to", far, from)
+        same("the way on the track is longer for the train that is closer on the map", a and b and a > b + 100, true)
+      end
+      if tick == 100 then near.manual_mode, far.manual_mode = false, false end
+      if tick == 300 then hook("set", to, { lines = { { id = 1, way = "request", item = "iron-plate", room = 1000, hold = 0 } } }) end
+      if tick == 600 then same("the train with the shorter way goes", { trip(near), trip(far) ~= nil }, { nil, true }) end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then

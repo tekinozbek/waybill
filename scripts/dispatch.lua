@@ -387,13 +387,19 @@ end
 
 -- If a is the better choice: what is needed at once, then the priority of the provider, then a train that is already at
 -- one of the stops, so that it needn't make room, then the bigger load, then the smaller train, so that the big ones stay
--- free for big loads, then the shorter way.
-local function better(a, b)
+-- free for big loads. Gives nil if they are alike.
+local function goes_first(a, b)
   if a.load.urgent ~= b.load.urgent then return a.load.urgent end
   if a.priority ~= b.priority then return a.priority > b.priority end
   if a.here ~= b.here then return a.here end
   if a.load.used ~= b.load.used then return a.load.used > b.load.used end
   if a.stacks ~= b.stacks then return a.stacks < b.stacks end
+end
+
+-- Of those, the shorter way wins. This is only the distance on the map, because a way on the track takes long to find.
+local function better(a, b)
+  local first = goes_first(a, b)
+  if first ~= nil then return first end
   if a.distance ~= b.distance then return a.distance < b.distance end
   return a.record.id < b.record.id
 end
@@ -431,11 +437,39 @@ end
 -- The way from a provider to a stop is the same for all trains, but only some can go back the way they came.
 local function way_on(stop, facts) return stop.entity.unit_number .. (facts.front and facts.back and " both" or "") end
 
-local function has_way(stop, choice)
-  local record, from = choice.record, choice.from.stop
-  local facts = trains.facts(record)
-  return trains.remember_way(record, from.entity.unit_number, trains.can_reach(record.train, { from.entity }))
-    and trains.remember_way(from, way_on(stop, facts), trains.can_go_on(facts, from.entity, stop.entity))
+-- Finds the way of a train to the provider and on to the stop, once for each choice. Gives how long it is, or nil.
+local function find_way(stop, choice)
+  if choice.looked then return choice.way end
+  choice.looked = true
+  local record, provider = choice.record, choice.from
+  local from, facts = provider.stop, trains.facts(record)
+  local first = trains.way_to(record.train, from.entity)
+  if not trains.remember_way(record, from.entity.unit_number, first ~= nil) then return end
+  local key = way_on(stop, facts)
+  provider.ways = provider.ways or {}
+  if provider.ways[key] == nil then
+    provider.ways[key] = trains.way_on(facts, from.entity, stop.entity) or false
+    trains.remember_way(from, key, provider.ways[key] ~= false)
+  end
+  if not provider.ways[key] then return end
+  choice.to_provider, choice.way = first, first + provider.ways[key]
+  return choice.way
+end
+
+-- If the first few choices are alike, the one with the shortest way on the track goes first.
+local function sort_by_way(stop, list)
+  local alike = 1
+  while list[alike + 1] and trains.is_new_way(list[alike + 1].no_way) and goes_first(list[1], list[alike + 1]) == nil do alike = alike + 1 end
+  if alike == 1 then return end
+  for i = 1, alike do find_way(stop, list[i]) end
+  for i = 2, alike do
+    local choice, place = list[i], i
+    while place > 1 and (choice.way or math.huge) < (list[place - 1].way or math.huge) do
+      list[place] = list[place - 1]
+      place = place - 1
+    end
+    list[place] = choice
+  end
 end
 
 -- If the provider still gives this part of a load. It had its own turn some ticks ago.
@@ -526,6 +560,7 @@ local function send(stop, needs)
   end
   for _, provider in ipairs(providers) do
     local at, priority = provider.stop.entity.position, provider.stop.entity.train_stop_priority
+    local rest = math.abs(at.x - entity.position.x) + math.abs(at.y - entity.position.y)
     provider.fits = {}
     local full_stop
     for _, about in ipairs(free) do
@@ -544,7 +579,7 @@ local function send(stop, needs)
         for _, record in ipairs(places > 0 and provider.places > 0 and about.records or {}) do
           if not (may_block and blocked(record, provider, load)) then
             local head = class.at[record.id]
-            choice.record, choice.distance = record, math.abs(head.x - at.x) + math.abs(head.y - at.y)
+            choice.record, choice.distance = record, math.abs(head.x - at.x) + math.abs(head.y - at.y) + rest
             choice.here = record == idle or record == provider.idle
             choice.no_way = math.max(since, trains.no_way_since(record, unit_number))
             offer(oldest, choice, waited_longer)
@@ -576,10 +611,12 @@ local function send(stop, needs)
     end
   end
 
-  for _, choice in ipairs(to_try(best, oldest)) do
+  local choices = to_try(best, oldest)
+  sort_by_way(stop, choices)
+  for _, choice in ipairs(choices) do
     local train, from = choice.record.train, choice.from.stop.entity
     if still_good(stop, choice) then
-      local reached = has_way(stop, choice)
+      local reached = find_way(stop, choice) ~= nil
       local ready = reached
       for _, at in ipairs(ready and { entity, from } or {}) do
         if ready and not errands.make_room(at, train.id) then

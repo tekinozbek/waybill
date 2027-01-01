@@ -637,16 +637,24 @@ function trains.can_reach(train, entities)
   return result.amount_accessible == #goals
 end
 
--- If a train that stands at one stop can go on to the other. Only a train with locomotives both ways can go
+-- How long the way of a train to a stop is, in tiles of track, or nil if there is none.
+function trains.way_to(train, entity)
+  if train.station == entity then return 0 end
+  local result = game.train_manager.request_train_path({ train = train, goals = { entity }, type = "path" })
+  return result.found_path and result.total_length or nil
+end
+
+-- The same for a train that stands at one stop and goes on to the other. Only a train with locomotives both ways can go
 -- back the way it came.
-function trains.can_go_on(facts, from, to)
+function trains.way_on(facts, from, to)
   local rail, direction = from.connected_rail, from.connected_rail_direction
   local starts = { { rail = rail, direction = direction, is_front = true } }
   if facts.front and facts.back then
     local back = direction == defines.rail_direction.front and defines.rail_direction.back or defines.rail_direction.front
     starts[2] = { rail = rail, direction = back }
   end
-  return game.train_manager.request_train_path({ starts = starts, goals = { to }, type = "any-goal-accessible" }).found_path
+  local result = game.train_manager.request_train_path({ starts = starts, goals = { to }, type = "path" })
+  return result.found_path and result.total_length or nil
 end
 
 -- Looking for a way takes long, so only a few are checked in a round. What is remembered here lets the others
