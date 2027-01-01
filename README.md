@@ -156,7 +156,8 @@ either. For example, it may have no fuel.
 ### Fuel stops
 
 A train goes to a fuel stop when a locomotive has less than a quarter of its fuel
-left. It gets no new trips until it has refueled. If no fuel stop is free, it waits at
+left. It gets no new trips until it has refueled. An idle train goes there earlier, when less
+than half is left. It can still take a trip on its way there. If no fuel stop is free, it waits at
 a depot. Without a fuel stop, refuel your trains at a depot or by hand.
 
 Put fuel and inserters at your fuel stops. A train leaves when all its fuel slots are

@@ -32,6 +32,8 @@ These were decided with the owner. Don't change them without asking.
 - A stop that is turned off by a circuit gets no new trains. One on its way still comes
   and waits at the platform, where inserters can already work on it.
 - A train with less than a quarter of its fuel gets no trip, even without a fuel stop. The distance doesn't count.
+- An idle train with less than half of its fuel goes to a free fuel stop, if it can go on to a depot from there. It still gets
+  trips on its way there. Trains that are low on fuel come first.
 - A wire point with a wire is never removed because a setting changed.
 - A fluid always fills all fluid wagons of a train, because a pump doesn't stop before a wagon is full. A train
   carries one fluid at most.

@@ -434,9 +434,6 @@ local function to_try(best, oldest)
   return list
 end
 
--- The way from a provider to a stop is the same for all trains, but only some can go back the way they came.
-local function way_on(stop, facts) return stop.entity.unit_number .. (facts.front and facts.back and " both" or "") end
-
 -- Finds the way of a train to the provider and on to the stop, once for each choice. Gives how long it is, or nil.
 local function find_way(stop, choice)
   if choice.looked then return choice.way end
@@ -445,7 +442,7 @@ local function find_way(stop, choice)
   local from, facts = provider.stop, trains.facts(record)
   local first = trains.way_to(record.train, from.entity)
   if not trains.remember_way(record, from.entity.unit_number, first ~= nil) then return end
-  local key = way_on(stop, facts)
+  local key = trains.way_key(stop.entity, facts)
   provider.ways = provider.ways or {}
   if provider.ways[key] == nil then
     provider.ways[key] = trains.way_on(facts, from.entity, stop.entity) or false
@@ -568,7 +565,7 @@ local function send(stop, needs)
       provider.fits[class] = class.surface == entity.surface.index and trains.class_fits(class, stop) and trains.class_fits(class, provider.stop)
       local load = provider.fits[class] and not provider.held and #about.records > 0 and best_load(stop, order, provider, class, small_coming)
       if load then
-        local since, told = trains.no_way_since(provider.stop, way_on(stop, class.facts)), false
+        local since, told = trains.no_way_since(provider.stop, trains.way_key(entity, class.facts)), false
         local choice, unit_number = { from = provider, load = load, priority = priority, stacks = class.facts.stacks }, provider.stop.entity.unit_number
         local may_block = here[1] or provider.in_the_way[1]
         if places <= 0 then

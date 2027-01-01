@@ -527,7 +527,8 @@ function trains.not_free(record)
     if not stop.temporary then return "own-stops" end
   end
   local errand = storage.errands[train.id]
-  if errand and errand.kind == "fuel" then return "fuel" end
+  -- A train that refuels early still gets trips until it is there.
+  if errand and errand.kind == "fuel" and not (errand.early and train.station ~= errand.stop) then return "fuel" end
   if errand and errand.kind == "depot" and not errand.settled and train.station == errand.stop then return "settling" end
   if #train.get_contents() > 0 or next(train.get_fluid_contents()) then
     if not record.away then return "cargo" end
@@ -643,6 +644,10 @@ function trains.way_to(train, entity)
   local result = game.train_manager.request_train_path({ train = train, goals = { entity }, type = "path" })
   return result.found_path and result.total_length or nil
 end
+
+-- The way from one stop to another is the same for all trains, but only some can go back the way they came. It is remembered
+-- with this key at the first stop.
+function trains.way_key(to, facts) return to.unit_number .. (facts.front and facts.back and " both" or "") end
 
 -- The same for a train that stands at one stop and goes on to the other. Only a train with locomotives both ways can go
 -- back the way it came.

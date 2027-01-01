@@ -26,9 +26,12 @@ return function(test)
     return train
   end
   local SHORT, LONG = { "locomotive", "cargo-wagon", "locomotive" }, { "locomotive", "cargo-wagon", "cargo-wagon", "locomotive" }
-  local function next_track()
+  local function next_track_index()
     tracks = tracks + 1
-    return T.track(tracks - 1, true)
+    return tracks - 1
+  end
+  local function next_track()
+    return T.track(next_track_index(), true)
   end
   local function iron(track, amount, room, more)
     track.top_chest.insert({ name = "iron-plate", count = amount })
@@ -51,6 +54,14 @@ return function(test)
     return chest
   end
   local function network(name) return { [hook("call", "networks", "make", game.forces.player, name).id] = true } end
+
+  -- A depot or a fuel stop on a track, only for its own trains.
+  local function halfway(track, kind, y, south)
+    local stop = T.halfway(track, kind, y, south)
+    stop.backer_name = kind .. " " .. track.x
+    hook("set", stop, { networks = { [track.network] = true } })
+    return stop
+  end
 
   -- Two trains can carry the same load. The smaller one goes, although the bigger one is closer.
   cases[#cases + 1] = function()
@@ -123,6 +134,95 @@ return function(test)
       if tick == 100 then near.manual_mode, far.manual_mode = false, false end
       if tick == 300 then hook("set", to, { lines = { { id = 1, way = "request", item = "iron-plate", room = 1000, hold = 0 } } }) end
       if tick == 600 then same("the train with the shorter way goes", { trip(near), trip(far) ~= nil }, { nil, true }) end
+    end
+  end
+
+  -- An idle train with less than half of its fuel refuels, and then waits at its depot. 150 pieces of coal fit in.
+  cases[#cases + 1] = function()
+    local track = T.track(next_track_index())
+    T.fuel(track.train, 60)
+    local fuel, depot = halfway(track, "fuel", -35), halfway(track, "depot", 30, true)
+    local seen = {}
+    return function(tick)
+      local now = errand(track.train)
+      if now and now.kind == "fuel" and not seen.fuel then
+        seen.fuel = true
+        same("an idle train refuels early", { now.stop == fuel, now.early, hook("record", track.train).thirsty }, { true, true, nil })
+        same("and it says why", hook("call", "errands", "describe", track.train.id)[1], "waybill.errand-fuel-early")
+        same("it is still free on its way", hook("call", "trains", "not_free", hook("record", track.train)), nil)
+      end
+      if seen.fuel and not seen.there and track.train.station == fuel then
+        seen.there = true
+        same("but not while it gets fuel", hook("call", "trains", "not_free", hook("record", track.train)), "fuel")
+      end
+      if seen.there and now and now.kind == "depot" and not seen.depot then
+        seen.depot = true
+        same("then it is full", hook("call", "errands", "fuel", track.train) > 0.9, true)
+      end
+      if tick == 5900 then same("then it waits at the depot", { seen.depot, track.train.station == depot }, { true, true }) end
+    end
+  end
+  -- More than half, or no depot to go to.
+  cases[#cases + 1] = function()
+    local more, alone = T.track(next_track_index()), T.track(next_track_index())
+    T.fuel(more.train, 90)
+    T.fuel(alone.train, 60)
+    halfway(more, "fuel", -35)
+    halfway(more, "depot", 30, true)
+    halfway(alone, "fuel", -35)
+    local wrong = {}
+    return function(tick)
+      for name, track in pairs({ more = more, alone = alone }) do
+        local now = errand(track.train)
+        if now and now.kind == "fuel" then wrong[name] = true end
+      end
+      if tick == 2000 then same("more than half is enough, and a train without a depot stays away", wrong, {}) end
+    end
+  end
+  -- It gets a trip on its way to the fuel stop.
+  cases[#cases + 1] = function()
+    local track = T.track(next_track_index())
+    T.fuel(track.train, 60)
+    halfway(track, "fuel", -35)
+    halfway(track, "depot", 30, true)
+    local seen = false
+    return function(tick)
+      local now = errand(track.train)
+      if now and now.early and not seen then
+        seen = true
+        iron(track, 1000, 1000)
+        -- So slow that it can't get there before the stop has its turn.
+        track.train.speed = 0
+      end
+      if seen and trip(track.train) and not track.done then
+        track.done = true
+        same("a train that refuels early takes a trip on its way", errand(track.train), nil)
+      end
+      if tick == 2000 then same("step early trip was reached", track.done, true) end
+    end
+  end
+  -- A train that is low on fuel waits for the stop, so the other one must not take it, whichever has its turn first.
+  for _, first in pairs({ true, false }) do
+    cases[#cases + 1] = function()
+      local track = next_track()
+      local ids, all = { [track.network] = true }, {}
+      for i, y in ipairs(first and { -25, 25 } or { 25, -25 }) do all[i] = train_of(LONG, track.x, y, NORTH, ids) end
+      local low, half = all[1], all[2]
+      T.fuel(low, 30)
+      T.fuel(half, 60)
+      local fuel = halfway(track, "fuel", -35)
+      fuel.trains_limit = 0
+      halfway(track, "depot", 20, true)
+      halfway(track, "depot", 55, true)
+      local early = false
+      return function(tick)
+        if tick == 100 then low.manual_mode, half.manual_mode = false, false end
+        if tick == 800 then fuel.trains_limit = 1 end
+        local one, two = errand(low), errand(half)
+        early = early or (two and two.kind == "fuel" and not track.low)
+        track.low = track.low or (one and one.kind == "fuel")
+        if tick == 1400 then same("the one that is low on fuel refuels first", { track.low, early or false }, { true, false }) end
+      end
     end
   end
 
