@@ -34,6 +34,8 @@ These were decided with the owner. Don't change them without asking.
 - A train with less than a quarter of its fuel gets no trip, even without a fuel stop. The distance doesn't count.
 - An idle train with less than half of its fuel goes to a free fuel stop, if it can go on to a depot from there. It still gets
   trips on its way there. Trains that are low on fuel come first.
+- A load waits for a train that is nearly free only if that saves a long way, for about 10 seconds at most. Urgent loads
+  never wait.
 - A wire point with a wire is never removed because a setting changed.
 - A fluid always fills all fluid wagons of a train, because a pump doesn't stop before a wagon is full. A train
   carries one fluid at most.

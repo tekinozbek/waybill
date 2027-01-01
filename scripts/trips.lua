@@ -13,6 +13,7 @@
 --     late              true if that is so for too long, or the train has no way for too long
 --     alerted           the locomotive with the alert about it
 --     manual            true if the player has switched the train to manual mode
+--     unloads           { since, stacks }: when it was seen to unload first, and how much was on it then
 --     bars              what the wagons had blocked before, until the load is complete
 --     wagons            what each wagon should carry: a list of { wagon, load }
 -- A trip is made of temporary stops in the schedule, so the other trains of a group keep theirs. The
@@ -274,6 +275,12 @@ function trips.follow(id)
   end
 end
 
+local function stacks_on(train)
+  local total = 0
+  for _, part in ipairs(goods.contents(train)) do total = total + part.amount / (goods.stack(part.item) or 1000) end
+  return total
+end
+
 -- Finds trains that wait too long. A train in manual mode waits for the player, so it never counts.
 function trips.watch(id)
   local trip = storage.trips[id]
@@ -286,6 +293,7 @@ function trips.watch(id)
     seen = trip.stage .. total
   end
   if trip.seen ~= seen then trip.seen, trip.since = seen, game.tick end
+  if trip.stage == "unloading" then trip.unloads = trip.unloads or { since = game.tick, stacks = stacks_on(train) } else trip.unloads = nil end
   local late = seen ~= nil and game.tick - trip.since >= (most or trains.LATE) or nil
   -- A train that just starts looks like one without fuel for a moment.
   trip.why = (why ~= "no-fuel" or game.tick > trip.since) and why or nil
@@ -303,6 +311,16 @@ function trips.watch(id)
   else
     clear_alert(trip)
   end
+end
+
+-- About how many ticks a train still needs to unload, or nil if nobody can say that.
+function trips.time_left(trip)
+  local unloads = trip.stage == "unloading" and not trip.late and not trip.held and not trip.train.manual_mode and trip.unloads
+  if not unloads then return end
+  local left = stacks_on(trip.train)
+  if left == 0 then return 0 end
+  local done = unloads.stacks - left
+  return done > 0 and left * (game.tick - unloads.since) / done or nil
 end
 
 -- The train that waited too long at this stop, or nil. No more trains go there until it leaves.

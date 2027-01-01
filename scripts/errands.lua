@@ -31,6 +31,7 @@ local FOREVER = 4294967295 -- ticks. A train waits so long at a depot, until it 
 
 local SETTLED = 300 -- ticks without a change at a depot, 5 seconds
 local LOW = 1 / 4 -- of the fuel that fits
+errands.LOW = LOW
 local EARLY = 1 / 2 -- below this, a train with nothing to do refuels
 local USED = 1 / 8 -- that a train has to use before it refuels early again. A fuel stop may not fill it up.
 local QUEUE = 600 -- ticks in which no train refuels early after one that is low on fuel had to wait

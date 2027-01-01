@@ -3,6 +3,7 @@
 --   storage.providers        providers[item] = list of { stop = unit number, line = line id }, new in each round
 --   storage.wire_providers   the same list for the lines that provide by wire
 --   line.items               what a line that provides by wire has, as { [item] = amount }
+--   stop.patience            until when a load of this stop waits for a train that is nearly free and much closer
 --   stop.waiting             since when a request of this stop has waited for a train
 -- A need is one item that a stop still wants:
 --   { line, item, space = how much is still to come, wire = true if a wire asks for it, nearly_out, smallest,
@@ -25,6 +26,11 @@ local MOST_TRIES = 3 -- trains whose way is checked for one stop in one round. T
 local MOST_TRIPS = 3 -- for one stop in one round
 local MANY = 10 -- needs. Looking at more takes long, so such a stop gets only one trip in one round.
 local MOST_REASONS = 2 -- that a line by wire shows
+-- A load that isn't urgent may wait for a train that is still unloading, if that is much closer than the free ones.
+local SOON = 300 -- ticks, 5 seconds. A train that needs longer isn't nearly free.
+local PATIENCE = 600 -- ticks. The load waits no longer than that, because nobody knows how long the unloading takes.
+local WORTH_WAITING = 50 -- tiles that the nearly free train has to save
+local EACH_TICK = 1 / 2 -- and so many more for each tick until it is free
 
 function dispatch.init()
   storage.providers = storage.providers or {}
@@ -495,6 +501,48 @@ local function still_good(stop, choice)
   return trains.can_take(facts, choice.load.parts) and trains.fits(facts, stop) and trains.fits(facts, choice.from.stop)
 end
 
+-- Finds a train that could take this load in a moment, and would be there earlier than the one that was chosen: it unloads
+-- its last items, or it has just ended its trip and gets a new one from the next round on. Gives its id, or nil.
+local function nearly_free(stop, choice)
+  local provider, train = choice.from, choice.record.train
+  local most = choice.to_provider - WORTH_WAITING
+  if choice.load.urgent or most <= 0 then return end
+  local force, surface = train.front_stock.force, train.front_stock.surface
+  local function would_do(record, left)
+    local own, facts = trains.settings(record).networks, trains.facts(record)
+    if facts.stacks > trains.facts(choice.record).stacks or (errands.fuel(record.train) or 1) < errands.LOW then return false end
+    if not (trains.fits(facts, stop) and trains.fits(facts, provider.stop) and trains.can_take(facts, choice.load.parts)) then return false end
+    for _, part in ipairs(choice.load.parts) do
+      if not networks.meet(networks.of(stop, part.need.line), part.given.networks, own) then return false end
+    end
+    local key = trains.way_key(provider.stop.entity, facts)
+    local at = storage.stops[record.at]
+    if not at or not trains.is_new_way(trains.no_way_since(at, key)) then return false end
+    local way = at == provider.stop and 0 or trains.way_on(facts, at.entity, provider.stop.entity)
+    return trains.remember_way(at, key, way ~= nil) and way + left * EACH_TICK < most
+  end
+  for id, record in pairs(storage.trains) do
+    if record.train.valid and record.at and storage.stops[record.at] and storage.stops[record.at].entity.valid
+      and record.train.front_stock.force == force and record.train.front_stock.surface == surface then
+      local trip = storage.trips[id]
+      local left = trip and trip.to == storage.stops[record.at].entity and trips.time_left(trip)
+      if not trip and not trains.seems_not_free(record) and record.since > storage.round.tick and trains.is_at(record.train, storage.stops[record.at].entity) then left = 0 end
+      if left and left <= SOON and would_do(record, left) then return id end
+    end
+  end
+end
+
+-- If this load should wait a few seconds more.
+local function wait_for(stop, choice)
+  local till = stop.patience
+  -- It waited before, but something else ended that.
+  if till and game.tick > till + PATIENCE then till = nil end
+  if till and game.tick >= till then return end
+  local id = nearly_free(stop, choice)
+  if id then stop.patience = till or game.tick + PATIENCE end
+  return id
+end
+
 -- If nobody on these networks provides the item, somebody on another network may.
 local function nobody_provides(stop, need)
   local item, force = need.item, stop.entity.force
@@ -614,6 +662,15 @@ local function send(stop, needs)
     local train, from = choice.record.train, choice.from.stop.entity
     if still_good(stop, choice) then
       local reached = find_way(stop, choice) ~= nil
+      local near = reached and wait_for(stop, choice)
+      if near then
+        for _, part in ipairs(choice.load.parts) do
+          local why = reason(7, "waiting", "waybill.train-near", near)
+          why.normal = true
+          because(part.need, why)
+        end
+        break
+      end
       local ready = reached
       for _, at in ipairs(ready and { entity, from } or {}) do
         if ready and not errands.make_room(at, train.id) then
@@ -629,6 +686,7 @@ local function send(stop, needs)
             from_wires = wires.colors(choice.from.stop, part.given.line, "stock"), to_wires = wires.colors(stop, part.need.line, "stock"),
           }
         end
+        stop.patience = nil
         trips.start(train, from, entity, load, choice.load.small)
         return true
       end

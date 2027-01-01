@@ -226,6 +226,55 @@ return function(test)
     end
   end
 
+  -- A long track from east to west. One train unloads next to the provider, and the only free one is far away.
+  local function nearly_free(y, stock, run)
+    local ids = network("Line " .. y)
+    for x = -15, 319, 2 do put("straight-rail", x, y, EAST) end
+    local line = {
+      from = stop_at("Line from " .. y, "station", 101, y - 2, WEST, ids), to = stop_at("Line to " .. y, "station", 31, y - 2, WEST, ids),
+      other = stop_at("Line other " .. y, "station", 151, y - 2, WEST, ids),
+      near = train_of(SHORT, 175, y, WEST, ids), far = train_of(SHORT, 290, y, WEST, ids),
+    }
+    chest_at(line.from, 0, -1.5).insert({ name = "iron-plate", count = 4800 })
+    chest_at(line.other, 0, -1.5)
+    local chest = chest_at(line.to, 0, -1.5)
+    if stock > 0 then chest.insert({ name = "iron-plate", count = stock }) end
+    hook("set", line.from, { lines = { { id = 1, way = "provide", item = "iron-plate", hold = 0, room = 0 } } })
+    hook("set", line.other, { lines = { { id = 1, way = "request", item = "coal", hold = 0, room = 2000 } } })
+    line.near.insert({ name = "coal", count = 2000 })
+    return function(tick)
+      if tick == 2 then
+        line.near.manual_mode = false
+        hook("call", "trips", "deliver", line.near, line.other, { { item = "coal", amount = 2000, from_wires = {}, to_wires = { red = true } } })
+      end
+      local here = trip(line.near) and trip(line.near).stage == "unloading"
+      if here and not line.stops and tick % 10 == 0 then line.near.remove_item({ name = "coal", count = 50 }) end
+      if here and not line.asked and line.near.get_item_count("coal") <= 600 then
+        line.asked = tick
+        line.far.manual_mode = false
+        hook("set", line.to, { lines = { { id = 1, way = "request", item = "iron-plate", room = 8000, hold = 0 } } })
+      end
+      if line.asked then run(line, tick - line.asked, tick) end
+    end
+  end
+  cases[#cases + 1] = function()
+    return nearly_free(-69, 2400, function(line, since)
+      if since == 70 then same("it waits for the train that is nearly free", { trip(line.far), say(line.to) }, { nil, "waiting waybill.train-near" }) end
+      if since == 800 then same("the near train brings it", { trip(line.far), trip(line.near) and trip(line.near).from == line.from }, { nil, true }) end
+    end)
+  end
+  cases[#cases + 1] = function()
+    return nearly_free(-77, 2400, function(line, since)
+      if since >= 70 then line.stops = true end
+      if since == 1100 then same("it doesn't wait forever", trip(line.far) and trip(line.far).from == line.from, true) end
+    end)
+  end
+  cases[#cases + 1] = function()
+    return nearly_free(69, 0, function(line, since)
+      if since == 130 then same("an urgent load doesn't wait", trip(line.far) and trip(line.far).from == line.from, true) end
+    end)
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then
