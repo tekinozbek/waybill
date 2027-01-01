@@ -114,8 +114,8 @@ to it, and it sends:
 
 | Where the train is | What it sends |
 | --- | --- |
-| Loading at a station | What this wagon still needs, above 0 |
-| Unloading at a station or a cleanup stop | What is in this wagon, below 0 |
+| Loading at a station or a buffer | What this wagon still needs, above 0 |
+| Unloading at a station, a buffer or a cleanup stop | What is in this wagon, below 0 |
 | At a depot or a fuel stop | What is in it, below 0. For a locomotive, that's its fuel |
 
 So 200 means that the wagon still wants 200, and -200 means that it has 200. This is the
@@ -166,22 +166,24 @@ inserters can already load or unload it.
 If one stop requests several items, small orders by wire and items that are nearly out go
 first. An item is nearly out when less than a quarter of what you want is there or on its way.
 Otherwise, the item that has waited longest goes first, so they take turns. A train
-that is sent for an item starts its wait again. A few pieces that only fill up a train
-don't count.
+that is sent for an item starts its wait again. That counts for the item that it brings most of, and
+for each one that it brings at least half as much of as a train could bring now. A few pieces
+that only fill up a train don't count.
 
 If several stations can provide the same item, the one with the highest priority goes first.
 
 A train that already stands at one of the two stops goes first, because it is in the way
 there. After that, the train that can bring the most goes. If several can bring the same load,
 the smallest of them goes, so your big trains stay free for big loads.
-Of those that are still alike, the one with the shortest way goes. Waybill looks at the track
-for that, from the train to the provider and on to your stop.
+Of those that are still alike, the one with the shortest way goes. Waybill first picks up to three that
+are close on the map. Then it compares their way on the track, from the train to the provider and on to your stop.
 
 If every free train is far away and a closer one is still unloading, the load can wait for that
-one. Waybill compares how soon each of them can be at the provider. If the idle train would be
-there first, it goes at once. A load waits for 25 seconds at most. To change this, go to
+one. It can also wait for a train that has just ended its trip there. Waybill compares how soon each of
+them can be at the provider. If the idle train would be there first, it goes at once. A load waits for 25 seconds at most. To change this, go to
 **Settings > Mod settings > Map** and set **Longest wait for a closer train**. With 0, nothing waits.
-Small orders by wire and items that are nearly out never wait.
+Small orders by wire and items that are nearly out never wait. But if a train would bring less than one
+wagon of an item that is nearly out, and you want more than that, it isn't urgent.
 
 A station also takes shorter trains, if their wagons line up with its
 **Configuration**. For example, a stop for 1L 4C also takes a 1L 2C train.
@@ -301,7 +303,8 @@ Open a [new issue](https://github.com/tekinozbek/waybill/issues/new). Say which 
 is about, what you expected and what happened. Attach the file, and the save if you can. If
 the game stopped with an error, attach `factorio-current.log` too. Issues are public. The
 file contains the names and positions of your stops and trains, your networks and your list
-of mods. The log can show your Factorio user name.
+of mods. In multiplayer, it has the stops, trains and circuit signals of all teams, so read it before you post it.
+The log can show your Factorio user name.
 
 ## See what's happening
 
