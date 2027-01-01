@@ -399,7 +399,8 @@ local function update(unit)
   local unloads = trip and trip.stage == "unloading" and trip.to == entity
   -- At a station, the contents could make the player's inserters load more of the same, so they are only for unloading.
   -- Fuel isn't cargo, so it only counts where trains can be refueled.
-  local fuels = stop.kind ~= "station"
+  local fuels = stop.kind == "depot" or stop.kind == "fuel"
+  unloads = unloads or stop.kind == "cleanup"
   local leaves = trip and not loads and not unloads
   if loads then
     for _, planned in ipairs(trip.wagons or {}) do

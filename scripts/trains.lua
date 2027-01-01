@@ -529,6 +529,7 @@ function trains.not_free(record)
   local errand = storage.errands[train.id]
   -- A train that refuels early still gets trips until it is there.
   if errand and errand.kind == "fuel" and not (errand.early and train.station ~= errand.stop) then return "fuel" end
+  if errand and errand.kind == "cleanup" then return "cleanup" end
   if errand and errand.kind == "depot" and not errand.settled and train.station == errand.stop then return "settling" end
   if #train.get_contents() > 0 or next(train.get_fluid_contents()) then
     if not record.away then return "cargo" end

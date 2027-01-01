@@ -318,6 +318,101 @@ return function(test)
     end
   end
 
+  -- Cargo that no station takes goes to a cleanup stop.
+  local function unload(train, stop)
+    if train.station ~= stop then return end
+    for _, item in pairs(train.get_contents()) do train.remove_item({ name = item.name, count = math.min(item.count, 50) }) end
+  end
+  cases[#cases + 1] = function()
+    local track = T.track(next_track_index())
+    local clean, depot = halfway(track, "cleanup", -35), halfway(track, "depot", 30, true)
+    track.train.insert({ name = "wood", count = 1000 })
+    local seen = {}
+    return function(tick)
+      local now = errand(track.train)
+      if now and now.kind == "cleanup" and not seen.goes then
+        seen.goes = true
+        same("a train with cargo that nobody ordered goes to the cleanup stop", now.stop == clean, true)
+        same("and gets no trips until then", hook("call", "trains", "not_free", hook("record", track.train)), "cleanup")
+      end
+      if tick == 100 then
+        local pole = put("small-electric-pole", track.x + 3, -30)
+        for _, point in pairs(hook("stop", clean).points) do assert(point.entity.get_wire_connector(RED, true).connect_to(pole.get_wire_connector(RED, true), false), "no wire") end
+        track.pole = pole
+      end
+      if track.train.station == clean and not seen.at then seen.at = tick end
+      if seen.at and tick == seen.at + 200 then
+        local says = {}
+        for _, signal in pairs(track.pole.get_signals(RED) or {}) do says[signal.signal.name] = signal.count end
+        same("its wire points say what is in the wagons", says, { ["signal-L"] = 2, ["signal-C"] = 2, wood = 1000 })
+      end
+      if seen.at and tick == seen.at + 1900 then
+        same("an alert if nothing moves there", { now and now.late, hook("call", "errands", "describe", track.train.id)[1] }, { true, "waybill.cleanup-alert" })
+      end
+      if seen.at and tick > seen.at + 1910 then unload(track.train, clean) end
+      if now and now.kind == "depot" then seen.depot = #track.train.get_contents() == 0 end
+      if tick == 5900 then same("then it is free again", { seen.goes, seen.depot, track.train.station == depot, hook("call", "trains", "not_free", hook("record", track.train)) }, { true, true, true, nil }) end
+    end
+  end
+  -- A station that requests it comes first, then the cleanup stop.
+  for _, wanted in pairs({ true, false }) do
+    cases[#cases + 1] = function()
+      local track = T.track(next_track_index())
+      local clean = halfway(track, "cleanup", 41, true)
+      iron(track, 2000, 2000)
+      local sent
+      return function(tick)
+        T.work(track)
+        local on = trip(track.train)
+        if on and on.stage == "bring" and not sent and track.train.front_stock.position.y > -25 then
+          sent = tick
+          -- Without this line, the stop could take the cargo only after a minute.
+          T.lines(track, "bottom", { { way = "request", item = "coal", room = 2000 } })
+          T.lines(track, "top", { { way = "request", item = wanted and "iron-plate" or "stone", room = 8000 } })
+          hook("call", "away", "send", track.train.id)
+        end
+        if sent and tick == sent + 130 then
+          if wanted then
+            same("a station that wants the cargo comes first", { trip(track.train) and trip(track.train).to == track.top, errand(track.train) }, { true, nil })
+          else
+            same("leftover cargo goes to the cleanup stop", { trip(track.train), errand(track.train) and errand(track.train).stop == clean }, { nil, true })
+          end
+        end
+        if tick == 5000 then same("step cargo was reached, " .. tostring(wanted), sent ~= nil, true) end
+      end
+    end
+  end
+  -- A fluid goes to a stop with places for fluid wagons.
+  cases[#cases + 1] = function()
+    local track = next_track()
+    local solid, fluid = halfway(track, "cleanup", -5), halfway(track, "cleanup", -35)
+    hook("set", fluid, { size = "LFL" })
+    local train = train_of({ "locomotive", "fluid-wagon", "locomotive" }, track.x, 20, NORTH, { [track.network] = true })
+    train.fluid_wagons[1].insert_fluid({ name = "water", amount = 20000 })
+    train.manual_mode = false
+    return function(tick)
+      if tick == 300 then same("a fluid goes to the stop for fluids", errand(train) and errand(train).stop == fluid, true) end
+      if tick == 1500 then
+        same("it waits there until it is empty", train.station == fluid, true)
+        train.fluid_wagons[1].clear_fluid_inside()
+      end
+      if tick == 1700 then same("then it is free", { errand(train), hook("call", "trains", "not_free", hook("record", train)) }, {}) end
+    end
+  end
+  -- Trains that aren't for Waybill stay, and so does one whose wagons have no place there.
+  cases[#cases + 1] = function()
+    local manual, fluid = T.track(next_track_index()), T.track(next_track_index())
+    for _, track in pairs({ manual, fluid }) do
+      halfway(track, "cleanup", -35)
+      track.train.insert({ name = "wood", count = 100 })
+    end
+    manual.train.manual_mode = true
+    for _, stop in pairs(game.surfaces["trips"].find_entities_filtered({ name = "train-stop", position = { fluid.x + 2, -35 }, radius = 2 })) do hook("set", stop, { size = "LFFL" }) end
+    return function(tick)
+      if tick == 1000 then same("trains that can't or mustn't go there stay", { errand(manual.train), errand(fluid.train) }, {}) end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then

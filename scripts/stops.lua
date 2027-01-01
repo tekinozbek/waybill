@@ -1,6 +1,6 @@
 -- The Waybill settings of train stops. A stop that Waybill doesn't use has no entry in storage.stops. If it had
 -- settings before, they wait in storage.unused.
---   kind:  "station", "depot" or "fuel"
+--   kind:  "station", "depot", "fuel" or "cleanup"
 --   size:  the train it is built for, counted from the stop: L locomotive, C cargo wagon, F fluid wagon
 --   length: how many cars the longest train for a depot can have
 --   networks: the ids of its networks, see networks.lua
@@ -24,7 +24,7 @@ local goods = require("scripts.goods")
 
 local stops = {}
 
-stops.KINDS = { "station", "depot", "fuel" }
+stops.KINDS = { "station", "depot", "fuel", "cleanup" }
 stops.MAX_SIZE = 30
 local NEXT_PLACE = { L = "C", C = "F", F = "L" }
 

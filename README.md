@@ -90,6 +90,7 @@ to it, and it sends:
 | Loading at a station | What this wagon still needs |
 | Unloading at a station | What is in this wagon |
 | At a depot or a fuel stop | What is in it. For a locomotive, that's its fuel |
+| At a cleanup stop | What is in the wagon |
 
 It also sends the signal **L** for a locomotive, **C** for a cargo wagon or **F** for a
 fluid wagon. Without a train, it sends nothing.
@@ -176,6 +177,19 @@ refueling.
 Every locomotive needs a locomotive place in the **Configuration** of the fuel stop.
 Wagons can stand anywhere. For example, a stop for 2L also takes a 1L 1C train.
 
+### Cleanup stops
+
+A train unloads at a cleanup stop when it has cargo that no station takes. That can be
+leftover cargo from a trip that ended early, or cargo that Waybill didn't order. Without a
+cleanup stop, such a train gets no trips until you unload it.
+
+Put inserters and chests there that can take anything. For fluids, build a cleanup stop
+with fluid wagons in its **Configuration**, and put pumps and tanks there. The train leaves
+when it's empty. If nothing moves for 30 seconds, you get an alert.
+
+If you load a train by hand, switch it to manual mode first. Otherwise it may go to a
+cleanup stop.
+
 ## Blueprints and copying
 
 Blueprints keep the Waybill settings of a stop, its wire points and the wires on
@@ -205,8 +219,8 @@ A train in manual mode keeps its trip and waits for you, without an alert.
 
 To end a trip, open the locomotive and click **Send it away**. A train with cargo
 goes to another station that has room for all of it. If it's low on fuel, it refuels first.
-It can go back to the last stop of its trip after a minute. If no station can take it, the train waits at a depot and
-gets no trips.
+It can go back to the last stop of its trip after a minute. If no station can take it, the train goes to
+a cleanup stop. Without one, it waits at a depot and gets no trips.
 
 A train with cargo also looks for a station if you remove its stop, clear its schedule
 or change its wagons during a trip. Then it may go straight back to the same stop.
@@ -218,8 +232,8 @@ on the line.
 If a locomotive or wagon on a trip is destroyed, an alert tells you what the train
 carried, and the stop asks for it again.
 
-If a train without a trip has cargo that Waybill didn't order, it gets no trips until you
-unload it. The overview lists such trains. Trains with an artillery wagon get no trips.
+If a train without a trip has cargo that Waybill didn't order, it goes to a cleanup stop.
+Without one, it gets no trips until you unload it. The overview lists such trains. Trains with an artillery wagon get no trips.
 
 If you set a stop to **Not used**, trains already on their way finish their trip.
 

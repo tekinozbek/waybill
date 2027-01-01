@@ -18,8 +18,8 @@ These were decided with the owner. Don't change them without asking.
   middle of the track and of that place, without a number. Trains hide it, and it never shows on top of them. The
   game draws its wires, and they run above the train. It belongs to the stop, not to the wagon.
 - A wire point sends the kind of car as a virtual signal (L, C or F), so nothing takes it for an item. With that, it
-  sends what its own wagon still needs while a train loads, and what is in the car while a train unloads and at depots
-  and fuel stops. It never sends both, because they would add up. Without a train it sends nothing. It never sends a
+  sends what its own wagon still needs while a train loads, and what is in the car while a train unloads and at depots,
+  fuel stops and cleanup stops. It never sends both, because they would add up. Without a train it sends nothing. It never sends a
   hand size or anything else that controls the loading.
 - A depot has only a length. A train there gets no trip until nothing went in or out for 5 seconds.
 - At a fuel stop, every locomotive needs a locomotive place. Wagons can stand anywhere.
@@ -48,7 +48,10 @@ These were decided with the owner. Don't change them without asking.
   that is turned off, and after 2 minutes without moving.
 - A train in manual mode keeps its trip, without a time limit or an alert.
 - A train that still has cargo after its trip goes to another station that has room for all of it, or else to a
-  depot. It gets no trips until it's empty.
+  cleanup stop, or else to a depot. It gets no trips until it's empty.
+- An automatic train with cargo that nobody ordered goes to a cleanup stop. Without one, Waybill leaves it where it is. It
+  never goes to a station, because the player may have loaded it for something else.
+- A cleanup stop takes any cargo. It has a Configuration like a station, and no lines.
 - Requests from a wire go at once, for any amount. Amounts that the player types bring full trains.
   A stop gets one small load for its wire at a time.
 - The mod follows the priority and the train limit in the game's own train stop window.
@@ -83,7 +86,7 @@ These were decided with the owner. Don't change them without asking.
 - `scripts/points.lua`: the wire points in the track.
 - `scripts/away.lua`: finds another station for trains that still have cargo.
 - `scripts/alerts.lua`: shows and clears alerts.
-- `scripts/errands.lua`: sends trains to fuel stops and depots.
+- `scripts/errands.lua`: sends trains to fuel stops, cleanup stops and depots.
 - `scripts/goods.lua`: what trains carry: items, items of better quality and fluids.
 - `scripts/amounts.lua`: works out the math in the number boxes.
 - `data.lua`: the look of the two tabs, and the wire point.
@@ -119,7 +122,7 @@ turned off (`tests/waybill-test/exact.lua`), and one checks trains that have no 
 (`tests/waybill-test/stalled.lua`). One checks trains that a player sends somewhere
 else or drives by hand (`tests/waybill-test/strays.lua`). One checks what goes wrong at a bad moment, such as a rail
 that is gone, no fuel or an upgraded wagon (`tests/waybill-test/rescue.lua`). One checks how trains are used well: which
-train goes, when idle trains refuel and where they wait (`tests/waybill-test/fleet.lua`). One checks blueprints, copy and paste, and stops that are destroyed and
+train goes, when idle trains refuel, where they wait, and where they unload what no station takes (`tests/waybill-test/fleet.lua`). One checks blueprints, copy and paste, and stops that are destroyed and
 built again (`tests/waybill-test/copies.lua`). One checks a player's own interrupts and trains, turns between stops, and unusual numbers
 on wires (`tests/waybill-test/edges.lua`). One uses the panels as a player would, on `tests/player.zip`, an empty
 map that has one. It also measures the overview with 300 rows. After the other tests, the speed test

@@ -1,6 +1,6 @@
 -- Trains that still have cargo after their trip has ended, because the player sent them away or their stop is gone.
--- Such a train brings its cargo to another station that has room for all of it. Without one, it waits at a depot
--- and gets no trips.
+-- Such a train brings its cargo to another station that has room for all of it, or else to a cleanup stop.
+-- Without both, it waits at a depot and gets no trips.
 --   record.away = { avoid = unit number of the stop it comes from, till = the tick when it may go there again,
 --     alerted = the locomotive with the alert }
 local networks = require("scripts.networks")
@@ -80,7 +80,7 @@ function away.look(record)
       return
     end
   end
-  alert(record, true)
+  alert(record, not errands.clean(record))
 end
 
 -- The player sends a train away from its trip. An empty one is free again.
