@@ -261,7 +261,8 @@ stop that is turned off or has run out of fuel for 30 seconds, or if it doesn't 
 A train in manual mode keeps its trip and waits for you, without an alert.
 
 To end a trip, open the locomotive and click **Send it away**. A train with cargo
-goes to another station that has room for all of it. If it's low on fuel, it refuels first.
+goes to another station that has room for all of it. If it's low on fuel, it refuels first. If no fuel
+stop is free, it goes to a cleanup stop or a depot.
 It can go back to the last stop of its trip after a minute. If no station can take it, the train goes to
 a cleanup stop. Without one, it waits at a depot and gets no trips.
 

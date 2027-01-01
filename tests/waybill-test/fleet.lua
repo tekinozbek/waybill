@@ -729,6 +729,33 @@ return function(test, part)
     hook("set", stop, { lines = { { id = 1, way = "provide", item = "iron-plate", room = 0, hold = 0 } } })
   end })
 
+  -- What is left on a train after its trip. Without fuel, and with no fuel stop.
+  for _, clean in pairs({ true, false }) do
+    cases[#cases + 1] = function()
+      local track = T.track(next_track_index())
+      iron(track, 1000, 1000)
+      local depot = halfway(track, "depot", 10)
+      local cleanup = clean and halfway(track, "cleanup", -35)
+      local sent
+      return function(tick)
+        local now = trip(track.train)
+        if now and now.stage == "loading" and track.train.station == track.top then
+          track.top_chest.remove_item({ name = "iron-plate", count = track.train.insert({ name = "iron-plate", count = 1000 }) })
+        end
+        if not sent and now and now.stage == "unloading" then
+          sent = tick
+          T.fuel(track.train, 20)
+          hook("call", "away", "send", track.train.id)
+        end
+        if sent and tick == sent + 300 then
+          local goes = errand(track.train)
+          same("a train with little fuel brings what is left to a cleanup stop or a depot, " .. tostring(clean), { goes and goes.stop == (cleanup or depot), track.train.get_item_count("iron-plate") }, { true, 1000 })
+        end
+        if tick == 5000 then same("step left over was reached " .. tostring(clean), sent ~= nil, true) end
+      end
+    end
+  end
+
   -- What a player sends with a bug report, after all of that.
   local function check_debug_file()
     local text = hook("call", "debug_file", "text")

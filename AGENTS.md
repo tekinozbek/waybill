@@ -56,7 +56,8 @@ These were decided with the owner. Don't change them without asking.
   that is turned off, and after 2 minutes without moving.
 - A train in manual mode keeps its trip, without a time limit or an alert.
 - A train that still has cargo after its trip goes to another station that has room for all of it, or else to a
-  cleanup stop, or else to a depot. It gets no trips until it's empty.
+  cleanup stop, or else to a depot. It gets no trips until it's empty. If it's low on fuel, it goes to a fuel stop, a
+  cleanup stop or a depot, in this order, and to another station only after it has refueled.
 - An automatic train with cargo that nobody ordered goes to a cleanup stop. Without one, Waybill leaves it where it is,
   unless it's low on fuel: then it goes to a fuel stop, a cleanup stop or a depot, in this order. It
   never goes to a station, because the player may have loaded it for something else.

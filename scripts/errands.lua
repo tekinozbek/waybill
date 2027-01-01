@@ -587,17 +587,17 @@ local function look(record)
   if here and not (here.valid and kinds.has_lines(storage.stops[record.at]) and errands.occupant(here) == record) then here = nil end
   local wanted = here and expected(here, id)
   if record.stuck_at and not (here and here.unit_number == record.stuck_at and not find(record, "depot", here)) then record.stuck_at = nil end
-  if why == "low-fuel" or (why == "away" and record.thirsty) then
+  if why == "low-fuel" then
     -- If no fuel stop is free, it doesn't stand in the way at a station.
     if not go(record, "fuel") then
       wait_for_fuel(record)
       if not errand and not go(record, "depot", here) then record.stuck = true end
     end
-  elseif why == "cargo" and record.thirsty then
+  elseif (why == "cargo" or why == "away") and record.thirsty then
     -- At a cleanup stop or a depot, the player may refuel it.
     if not go(record, "fuel") then
       wait_for_fuel(record)
-      if not errands.clean(record) and not errand and not goes_elsewhere(record) and not go(record, "depot", here) then record.stuck = true end
+      if not errands.clean(record) and not errand and not (why == "cargo" and goes_elsewhere(record)) and not go(record, "depot", here) then record.stuck = true end
     end
   elseif why == "cargo" and errands.clean(record) then
     record.resting = nil
