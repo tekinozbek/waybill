@@ -1272,7 +1272,7 @@ local function panel_run(tick)
 end
 
 local test = { same = same, hook = hook, say = say, schedule_of = schedule_of, bars = bars, finish = finish }
-local RUNS = { save = save_run, trips = trips_run, depots = depots_run, panel = panel_run, changes = changes(test), speed = speed(test), rules = rules(test), choices = choices(test), points = points(test), goods = goods(test), alerts = alerted(test), copies = copies(test), edges = edges(test), mishaps = mishaps(test), twists = twists(test), waiting = waiting(test), parked = parked(test), exact = exact(test), stalled = stalled(test), strays = strays(test), rescue = rescue(test), fleet = fleet(test, "fleet"), stores = fleet(test, "stores"), fair = fleet(test, "fair"), waits = fleet(test, "waits") }
+local RUNS = { save = save_run, trips = trips_run, depots = depots_run, panel = panel_run, changes = changes(test), speed = speed(test), rules = rules(test), choices = choices(test), points = points(test), goods = goods(test), alerts = alerted(test), copies = copies(test), edges = edges(test), mishaps = mishaps(test), twists = twists(test), waiting = waiting(test), parked = parked(test), exact = exact(test), stalled = stalled(test), strays = strays(test), rescue = rescue(test), fleet = fleet(test, "fleet"), stores = fleet(test, "stores"), fair = fleet(test, "fair"), waits = fleet(test, "waits"), shares = fleet(test, "shares") }
 
 script.on_event(defines.events.on_tick, function(event)
   storage.start = storage.start or event.tick

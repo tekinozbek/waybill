@@ -94,7 +94,7 @@ function trains.created(train, old_ids)
       storage.trains[train.id] = { id = train.id, train = train, group = old.group, networks = copy(old).networks }
     end
     if old and old.away then
-      storage.trains[train.id].away = { avoid = old.away.avoid, till = old.away.till, alerted = old.away.alerted }
+      storage.trains[train.id].away = { avoid = old.away.avoid, till = old.away.till, buffer = old.away.buffer, alerted = old.away.alerted }
     end
   end
   trains.sync(train)

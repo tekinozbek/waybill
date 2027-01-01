@@ -15,6 +15,7 @@
 --     manual            true if the player has switched the train to manual mode
 --     unloads           { since, stacks }: when it was seen to unload first, and how much was on it then
 --     bars              what the wagons had blocked before, until the load is complete
+--     buffer            true if the load comes from a buffer
 --     wagons            what each wagon should carry: a list of { wagon, load }
 -- A trip is made of temporary stops in the schedule, so the other trains of a group keep theirs. The
 -- schedule also says how far the trip is: the game removes each stop when the train leaves it.
@@ -150,13 +151,18 @@ local function repair(train, trip, load)
   trip.busy = nil
 end
 
+local function is_buffer(entity)
+  local stop = storage.stops[entity.unit_number]
+  return stop ~= nil and stop.kind == "buffer" or nil
+end
+
 function trips.start(train, from, to, load, small)
   errands.drop(train.id) -- first, because it empties the schedule
   local bars, wagons = trains.block_slots(train, load)
   local trip = {
     train = train, from = from, to = to, from_name = from.backer_name, to_name = to.backer_name,
     from_rail = from.connected_rail, to_rail = to.connected_rail, load = load, small = small, stage = "pick-up",
-    bars = bars, wagons = wagons,
+    bars = bars, wagons = wagons, buffer = is_buffer(from),
   }
   storage.trips[train.id] = trip
   known = known and {}
@@ -169,12 +175,12 @@ function trips.start(train, from, to, load, small)
   return trip
 end
 
--- Brings what is on a train to a stop, without a first stop. "load" is as in trips.start.
-function trips.deliver(train, to, load)
+-- Brings what is on a train to a stop, without a first stop. "load" is as in trips.start. "buffer" is true if it comes from one.
+function trips.deliver(train, to, load, buffer)
   errands.drop(train.id)
   local trip = {
     train = train, from = to, to = to, from_name = to.backer_name, to_name = to.backer_name,
-    from_rail = to.connected_rail, to_rail = to.connected_rail, load = load, stage = "bring",
+    from_rail = to.connected_rail, to_rail = to.connected_rail, load = load, stage = "bring", buffer = buffer,
   }
   history.add("train %d: brings %s to %s", train.id, plain(load), history.stop(to))
   storage.trips[train.id] = trip
@@ -192,10 +198,10 @@ local function clear_alert(trip)
 end
 
 -- However a trip ends, a train with cargo looks for another station, see away.lua.
-local function keep_cargo(train, avoid)
+local function keep_cargo(train, trip, avoid)
   local record = train.valid and storage.trains[train.id]
   if not record or #goods.contents(train) == 0 then return end
-  record.away = { avoid = avoid, till = avoid and game.tick + trains.RETRY or nil }
+  record.away = { avoid = avoid, till = avoid and game.tick + trains.RETRY or nil, buffer = trip.buffer }
   record.free = nil
 end
 
@@ -210,7 +216,7 @@ local function finish(id, trip, manual, avoid)
   trains.changed(id)
   if trip.train.valid and not manual then trains.keep_automatic(trip.train) end
   if trip.bars then trains.free_slots(trip.bars) end
-  keep_cargo(trip.train, avoid)
+  keep_cargo(trip.train, trip, avoid)
 end
 
 -- Ends a trip that can't go on.
@@ -439,7 +445,7 @@ function trips.changed(train, old_ids)
         trains.free_slots(trip.bars)
         trip.bars = nil
       end
-      keep_cargo(train)
+      keep_cargo(train, trip)
     end
   end
 end

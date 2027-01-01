@@ -3,8 +3,9 @@ local T = require("trips")
 local NORTH, EAST, SOUTH, WEST = defines.direction.north, defines.direction.east, defines.direction.south, defines.direction.west
 local RED = defines.wire_connector_id.circuit_red
 
--- The ground has no room for all tracks, so there are four runs. "stores" has the cleanup stops and the buffers, "fair" has
+-- The ground has no room for all tracks, so there are five runs. "stores" has the cleanup stops and the buffers, "fair" has
 -- stops and trains that share something, and "waits" has stations that wait while a buffer or another train could go.
+-- "shares" has items that fill a train together, and loads from buffers.
 return function(test, part)
   local hook, same, say = test.hook, test.same, test.say
   local cases, tracks = {}, 0
@@ -870,6 +871,154 @@ return function(test, part)
     end
   end
 
+  local first_shares = #cases + 1
+  local function copper_of(count) return { name = "copper-plate", count = count } end
+  local function full(item, room) return { way = "request", item = item, room = room } end
+  -- Neither item fills a train alone, but both do. Then the parked train leaves, and one train brings both.
+  for _, blocked in pairs({ true, false }) do
+    local parked
+    leaves("two items that fill a train together, " .. tostring(blocked), { iron_of(2000), copper_of(2000) }, {
+      wants = { full("iron-plate", 2000), full("copper-plate", 2000) }, trains = { 0 }, station = blocked and 0 or 1, says = blocked and KEPT or nil,
+      prepare = blocked and function(track, ids) parked = train_of(SHORT, track.x, 57, SOUTH, ids) storage.shares = { track = track, parked = parked } end or nil,
+    })
+  end
+  cases[#cases + 1] = function()
+    return function(tick)
+      if tick == 700 then for _, car in pairs(storage.shares.parked.carriages) do car.destroy() end end
+      if tick ~= 1000 then return end
+      local load = {}
+      for _, train in pairs(game.train_manager.get_trains({})) do
+        local now = trip(train)
+        if now and now.to == storage.shares.track.bottom then for _, one in ipairs(now.load) do load[one.item] = one.amount end end
+      end
+      same("then one train brings both", load, { ["iron-plate"] = 2000, ["copper-plate"] = 2000 })
+    end
+  end
+  -- The provider has only one of them yet. What is there has to wait for the other.
+  leaves("one of two items isn't there yet", { iron_of(2000) }, {
+    wants = { full("iron-plate", 2000), full("copper-plate", 2000) }, trains = { 0 }, station = 0, says = KEPT,
+  })
+  -- Together they are still too little, so nothing is kept for them.
+  leaves("two items that never fill a train", { iron_of(2000), copper_of(1000) }, {
+    wants = { full("iron-plate", 2000), full("copper-plate", 1000) }, trains = { 0 }, station = 0, goes = 1,
+  })
+  local told = {}
+  for _, one in pairs({ { 2000, 2000, 1000, "waiting waybill.provider-low-shared" }, { 2000, 1000, 1000, "waiting waybill.less-than-full" } }) do
+    cases[#cases + 1] = function()
+      local track = next_track()
+      track.top_chest.insert(iron_of(2000))
+      track.top_chest.insert(copper_of(one[3]))
+      T.lines(track, "top", { { way = "provide", item = "iron-plate" }, { way = "provide", item = "copper-plate" } })
+      T.lines(track, "bottom", { full("iron-plate", one[1]), full("copper-plate", one[2]) })
+      local train = train_of(SHORT, track.x, 0, NORTH, { [track.network] = true })
+      return function(tick)
+        if tick == 200 then train.manual_mode = false end
+        if tick == 600 then same("the line knows if the items fill a train, " .. one[2], { say(track.bottom), trip(train) }, { one[4] }) end
+      end
+    end
+  end
+
+  -- One provider has enough for a train, and another one only half.
+  local function second_one(track, ids)
+    park(track, ids)
+    local stop = stop_at("Enough " .. track.x, "station", track.x + 2, -25, NORTH, ids, "LCL")
+    chest_at(stop, 1.5, 0).insert(iron_of(4000))
+    hook("set", stop, { lines = { { id = 1, way = "provide", item = "iron-plate", room = 0, hold = 0 } } })
+  end
+  leaves("the second provider has too little for a train", { iron_of(2000) }, { wants = wants(8000), trains = { 0 }, station = 0, prepare = second_one, says = KEPT })
+  leaves("but not more than the station wants", { iron_of(2000) }, { wants = wants(4000), trains = { 0 }, station = 0, goes = 1, prepare = second_one })
+
+  -- A stop has a stock of its own on each wire. Only the red one is for the station.
+  for _, colors in pairs({ { green = true }, { red = true, green = true } }) do
+    leaves("one wire of two, " .. serpent.line(colors), { iron_of(4000) }, { wants = {}, trains = { 0 }, station = 0, goes = colors.red and 0 or 1, prepare = function(track, ids)
+      park(track, ids)
+      local other = network("Red only " .. track.x)
+      local green = defines.wire_connector_id.circuit_green
+      if not colors.red then
+        local chest = put("steel-chest", track.top.position.x + 2.5, track.top.position.y)
+        chest.get_wire_connector(green, true).connect_to(track.top.get_wire_connector(green, true))
+        chest.insert(iron_of(4000))
+      else
+        put("constant-combinator", track.top.position.x + 2.5, track.top.position.y).get_wire_connector(green, true).connect_to(track.top.get_wire_connector(green, true))
+      end
+      T.lines(track, "top", { { way = "provide", item = "iron-plate", stock = { red = true }, networks = other }, { way = "provide", item = "iron-plate", stock = colors, networks = ids } })
+      T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = 4000, networks = other } })
+      for id in pairs(other) do ids[id] = true end
+    end })
+  end
+
+  -- The player sends a train away that has loaded at a buffer. Another buffer doesn't get its cargo, but a station does.
+  for _, kind in pairs({ "buffer", "station" }) do
+    for _, cut in pairs({ false, true }) do
+      cases[#cases + 1] = function()
+        local track = T.track(next_track_index())
+        iron(track, 2000, 2000)
+        hook("call", "stops", "set_kind", track.top, "buffer")
+        local other = stop_at("Other " .. track.x, kind, track.x - 2, 41, SOUTH, { [track.network] = true })
+        chest_at(other, -1.5, 0)
+        hook("set", other, { lines = { { id = 1, way = "request", item = "iron-plate", hold = 0, room = 8000, smallest = 8000 } } })
+        local train, sent = track.train
+        return function(tick)
+          if not sent then
+            T.work(track)
+            local now = trip(train)
+            if now and now.stage == "bring" and train.front_stock.position.y > -25 then
+              sent = tick
+              if cut then
+                -- The player takes a locomotive away, so it is another train then.
+                local wagon = train.cargo_wagons[1]
+                train.carriages[1].destroy()
+                train = wagon.train
+                train.manual_mode = false -- the game turns that on
+              else
+                hook("call", "away", "send", train.id)
+              end
+            end
+          end
+          if sent and tick == sent + 200 then
+            local now = trip(train)
+            same("cargo from a buffer goes to a " .. kind .. ", cut " .. tostring(cut), now and now.to == other or false, kind == "station")
+          end
+          if tick == 5000 then same("step the train was sent away", sent ~= nil, true) end
+        end
+      end
+    end
+  end
+
+  -- A provider with a high priority never has much, and another one has enough. The small loads are still iron's turn, or
+  -- else the copper would never come.
+  turns("small loads from the first provider are a turn too", function(track, other, ids)
+    local train, chests = two_providers(4000)(track, other, ids)
+    track.top.train_stop_priority = 90
+    chests[1][3] = 1000
+    T.lines(track, "bottom", {
+      { way = "request", item = "iron-plate", room = 20000, smallest = 1000 }, { way = "request", item = "copper-plate", room = 20000, smallest = 1000 },
+    })
+    local far = stop_at("Much iron " .. track.x, "station", track.x + 2, 25, NORTH, ids, "LCL")
+    hook("set", far, { lines = { { id = 1, way = "provide", item = "iron-plate", room = 0, hold = 0 } } })
+    chests[#chests + 1] = { chest_at(far, 1.5, 0), "iron-plate", 4000 }
+    return train, chests
+  end)
+
+  -- A train uses up fuel between its own turn and the turn of a stop that wants something.
+  cases[#cases + 1] = function()
+    local track = T.track(next_track_index())
+    iron(track, 1000, 1000)
+    track.train.manual_mode = true
+    return function(tick)
+      if tick ~= 300 then return end
+      track.train.manual_mode = false
+      hook("check_fuel", track.train)
+      T.fuel(track.train, 20)
+      hook("dispatch", track.bottom)
+      same("a train that has just run low on fuel gets no trip", trip(track.train), nil)
+      T.fuel(track.train, 60)
+      hook("check_fuel", track.train)
+      hook("dispatch", track.bottom)
+      same("with enough fuel it does", trip(track.train) ~= nil, true)
+    end
+  end
+
   -- What a player sends with a bug report, after all of that.
   local function check_debug_file()
     local text = hook("call", "debug_file", "text")
@@ -902,7 +1051,7 @@ return function(test, part)
     if tick == 1 then
       T.build_ground(true)
       for i, case in ipairs(cases) do
-        if part == (i >= first_waits and "waits" or i >= first_fair and "fair" or i >= first_store and "stores" or "fleet") then run[#run + 1] = case() end
+        if part == (i >= first_shares and "shares" or i >= first_waits and "waits" or i >= first_fair and "fair" or i >= first_store and "stores" or "fleet") then run[#run + 1] = case() end
       end
       return
     end

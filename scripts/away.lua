@@ -2,6 +2,7 @@
 -- Such a train brings its cargo to another station that has room for all of it, or else to a cleanup stop.
 -- Without both, it waits at a depot and gets no trips.
 --   record.away = { avoid = unit number of the stop it comes from, till = the tick when it may go there again,
+--     buffer = true if the cargo comes from a buffer, so that no other buffer gets it,
 --     alerted = the locomotive with the alert }
 local kinds = require("scripts.kinds")
 local networks = require("scripts.networks")
@@ -36,7 +37,7 @@ local function places_for(record, load)
   local ids, at = trains.settings(record).networks, front.position
   for unit, stop in pairs(storage.stops) do
     local entity = stop.entity
-    if kinds.has_lines(stop) and entity.valid and entity.force == front.force and entity.surface == front.surface
+    if kinds.has_lines(stop) and not (record.away.buffer and stop.kind == "buffer") and entity.valid and entity.force == front.force and entity.surface == front.surface
       and not (unit == record.away.avoid and game.tick < record.away.till)
       and trains.is_new_way(trains.no_way_since(record, unit)) and entity.connected_rail and not trains.is_closed(entity) and trains.fits(facts, stop) then
       if not trips.held(entity) and (errands.in_the_way(entity) or record.id) == record.id and trips.free_places(entity) > 0 and dispatch.takes(stop, load, ids) then
@@ -77,8 +78,9 @@ function away.look(record)
     local parts = dispatch.takes(stop, load, trains.settings(record).networks)
     if parts and trains.remember_way(record, place.unit, trains.can_reach(record.train, { place.entity })) and errands.make_room(place.entity, record.id) then
       alert(record, false)
+      local buffer = record.away.buffer
       record.away = nil
-      trips.deliver(record.train, place.entity, parts)
+      trips.deliver(record.train, place.entity, parts, buffer)
       return
     end
   end

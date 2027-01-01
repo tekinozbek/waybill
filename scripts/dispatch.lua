@@ -199,12 +199,18 @@ local function look_at_requests(stop)
   return needs, lines
 end
 
+-- If both read the same stock. One stop can have a stock of its own on each wire.
+local function same_wires(a, colors, b, others)
+  for color in pairs(a == b and colors or {}) do if others[color] then return true end end
+  return wires.connected(a.entity, colors, b.entity, others)
+end
+
 -- How much of this stock stations wait for. Several stops may provide the same stock.
 local function kept_from(from, line, item)
   local total, colors = 0, wires.colors(from, line, "stock")
   for _, kept in ipairs(storage.kept[item] or {}) do
     local stop = storage.stops[kept.stop]
-    if stop == from or stop and stop.entity.valid and wires.connected(stop.entity, kept.colors, from.entity, colors) then total = total + kept.amount end
+    if stop and stop.entity.valid and same_wires(stop, kept.colors, from, colors) then total = total + kept.amount end
   end
   return total
 end
@@ -295,8 +301,9 @@ function dispatch.takes(stop, load, ids)
   return parts
 end
 
--- Why a provider can't fill one need alone, or nil if only a free train is missing.
-local function why_not(stop, need, provider, given, free, any_train)
+-- Why a provider can't fill one need, or nil if only a free train is missing. "shares" is "full" if this item and others fill a
+-- train now, and "low" if they would when the provider has enough, see find_shares.
+local function why_not(stop, need, provider, given, free, any_train, shares)
   local force, name, item = stop.entity.force, provider.stop.entity.backer_name, need.item
   if given.trouble then return reason(1, "waiting", "waybill.provider-trouble", name) end
   if provider.closed then
@@ -338,7 +345,7 @@ local function why_not(stop, need, provider, given, free, any_train)
   if need.smallest and need.smallest > biggest then
     return reason(3, "waiting", "waybill.smallest-too-big-for-trains", number(need.smallest), number(biggest))
   end
-  if need.space < least then
+  if need.space < least and shares ~= "full" then
     if goods.is_fluid(item) then
       if need.wanted < least then return reason(4, "waiting", "waybill.fluid-too-little", number(need.wanted), number(least)) end
       return reason(4, "fine", "waybill.fluid-room", number(need.space), number(least))
@@ -347,6 +354,7 @@ local function why_not(stop, need, provider, given, free, any_train)
       return reason(4, "waiting", "waybill.smallest-over-wanted", number(need.smallest), number(need.wanted))
     end
     if need.smallest then return reason(4, "fine", "waybill.room-smallest", number(need.space), number(need.smallest)) end
+    if need.wanted < least and shares == "low" then return reason(5, "waiting", "waybill.provider-low-shared", name) end
     if need.wanted < least then
       local small = reason(4, "waiting", "waybill.less-than-full", number(need.wanted), number(least))
       -- Several items can fill a train together.
@@ -357,7 +365,7 @@ local function why_not(stop, need, provider, given, free, any_train)
   end
   local gives = need.wire and given.amount or full_stacks(given.amount, item)
   if gives < least and given.kept then return kept() end
-  if gives < least then return reason(5, "waiting", "waybill.provider-low", name, number(gives), number(least)) end
+  if gives < least and shares ~= "full" then return reason(5, "waiting", "waybill.provider-low", name, number(gives), number(least)) end
   if why == "free" then return end
   if why[1] == "busy" then return wait_for_turn("waybill.trains-busy") end
   if why[1] == "settling" then return wait_for_turn("waybill.train-settling", why[2]) end
@@ -388,14 +396,16 @@ local function in_order(needs, small_coming)
   return list
 end
 
--- The load that a train of this class would take from a provider, or nil if it isn't worth a trip.
-local function make_load(stop, needs, provider, class, small_coming)
+-- The load that a train of this class would take from a provider, or nil if it isn't worth a trip. With "later", it is the one
+-- that it could take when the provider has enough of everything.
+local function make_load(stop, needs, provider, class, small_coming, later)
   local wagons, load = trains.empty_wagons(class.facts), {}
   local worth, urgent, small, used = false, false, false, 0
   for _, need in ipairs(needs) do
     local gives, given = 0, nil
     for _, one in ipairs(provider.gives[need] or {}) do
-      if one.amount > gives and networks.meet(networks.of(stop, need.line), one.networks, class.networks) then gives, given = one.amount, one end
+      local has = later and not one.trouble and not one.shared and need.space or one.amount
+      if has > gives and networks.meet(networks.of(stop, need.line), one.networks, class.networks) then gives, given = has, one end
     end
     local amount = math.min(need.space, gives, given and trains.room(wagons, need.item) or 0)
     if not need.wire then amount = full_stacks(amount, need.item) end
@@ -447,8 +457,25 @@ local function best_load(stop, needs, provider, class, small_coming)
   end
 end
 
+-- Several items can fill a train that none of them fills alone. Gives { [need] = "full" } for those that do that with what
+-- this provider has now, and "low" for those that would if it had enough.
+local function find_shares(stop, needs, provider, free, small_coming, loads)
+  local shares = {}
+  for _, about in ipairs(free) do
+    if provider.fits[about.class] then
+      local now = loads[about.class] or best_load(stop, needs, provider, about.class, small_coming)
+      for _, part in ipairs(now and now.parts or {}) do shares[part.need] = "full" end
+      local later = not now and make_load(stop, needs, provider, about.class, small_coming, true)
+      for _, part in ipairs(later and not later.small and later.parts or {}) do shares[part.need] = shares[part.need] or "low" end
+    end
+  end
+  return shares
+end
+
 -- Finds out whose turn a load is, and since when that waits. A few pieces of an item that only fill up a train aren't its
--- turn, or else it would never get more. "most" says how much of each need the best load brings.
+-- turn, or else it would never get more. "most" says how much of each need the best load brings. A load is always the turn of
+-- at least one item. Or else a provider with a high priority and little stock could send small loads of one item forever,
+-- and the others would never come.
 local function find_turns(load, most)
   local best, highest = nil, 0
   load.since = math.huge
@@ -564,6 +591,7 @@ local function still_good(stop, choice)
   if trains.is_closed(choice.from.stop.entity) then return false end
   local record = choice.record
   trains.look_again(record)
+  errands.check_fuel(record) -- it may have used some since its own turn
   if trains.not_free(record) then return false end
   local facts, own = trains.facts(record), trains.settings(record).networks
   wires.check(choice.from.stop)
@@ -665,20 +693,25 @@ local function keep_for(need)
     storage.kept[need.item] = list
     list[#list + 1] = { stop = from.entity.unit_number, colors = wires.colors(from, given.line, "stock"), amount = amount }
   end
-  -- Nobody has enough of it, so it has to collect there.
-  if not need.enough then
-    for _, one in ipairs(need.low or {}) do keep(one.provider.stop, one.given, math.huge) end
-    return
-  end
   local rest, first = need.space, need.why and need.why.from
   for _, near in ipairs({ true, false }) do
-    for _, one in ipairs(need.enough) do
+    for _, one in ipairs(need.enough or {}) do
       if (one.provider == first) == near then
         local from, given = one.provider.stop, one.given
         local amount = math.min(rest, given.amount - kept_from(from, given.line, need.item))
         keep(from, given, amount)
         rest = rest - math.max(0, amount)
       end
+    end
+  end
+  -- The others have too little for a train, so what is missing has to collect there. Any of them may be the first with enough.
+  local seen = {}
+  for _, one in ipairs(need.low or {}) do
+    local from, colors, known = one.provider.stop, wires.colors(one.provider.stop, one.given.line, "stock"), false
+    for _, other in ipairs(seen) do known = known or same_wires(other.from, other.colors, from, colors) end
+    if not known then
+      seen[#seen + 1] = { from = from, colors = colors }
+      keep(from, one.given, rest)
     end
   end
 end
@@ -761,9 +794,15 @@ local function send(stop, needs, only_keep)
         end
       end
     end
+    local shares
     for _, need in ipairs(needs) do
       for _, given in ipairs(provider.gives[need] or {}) do
         local why = why_not(stop, need, provider, given, free, any_train)
+        -- It can't fill a train alone, but maybe with others.
+        if why and (why.step == 4 or why.step == 5) and #needs > 1 and not (need.smallest or need.wire or goods.is_fluid(need.item)) then
+          shares = shares or find_shares(stop, order, provider, free, small_coming, loads[provider])
+          if shares[need] then why = why_not(stop, need, provider, given, free, any_train, shares[need]) end
+        end
         if not why then
           if full_stop then
             why = wait_for_turn("waybill.limit", full_stop.backer_name)
@@ -775,8 +814,9 @@ local function send(stop, needs, only_keep)
         -- It isn't its turn yet, whatever the trains do.
         if why.step == 6 and small_coming and need.wire and not need.smallest then why = reason(6, "fine", "waybill.small-coming") end
         because(need, why)
-        if why.step >= 5 then
-          local list = why.step == 5 and "low" or "enough"
+        local low = why.step == 5 or why.step == 4 and shares and shares[need]
+        if low or why.step > 5 then
+          local list = low and "low" or "enough"
           need[list] = need[list] or {}
           table.insert(need[list], { provider = provider, given = given })
         end

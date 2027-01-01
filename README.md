@@ -53,7 +53,8 @@ other stations, such as a central warehouse. It has the same lines and settings 
 - A buffer gets its trains after all other stations, whatever its priority is. It also
   leaves the items alone that another station is still waiting for, even if no train can get to
   that station because another one is in the way.
-- Buffers never send anything to each other.
+- Buffers never send anything to each other. If you send a train away that has loaded at a buffer,
+  its cargo doesn't go to another buffer either.
 
 One stop is enough for a warehouse. Add a **Request** and a **Provide** line for the item,
 and connect all inserters to the wire points:
@@ -267,7 +268,7 @@ A train in manual mode keeps its trip and waits for you, without an alert.
 To end a trip, open the locomotive and click **Send it away**. A train with cargo
 goes to another station that has room for all of it. If it's low on fuel, it refuels first. If no fuel
 stop is free, it goes to a cleanup stop or a depot.
-It can go back to the last stop of its trip after a minute. If no station can take it, the train goes to
+It can go back to the last stop of its trip after a minute, but cargo from a buffer never goes to a buffer. If no station can take it, the train goes to
 a cleanup stop. Without one, it waits at a depot and gets no trips.
 
 A train with cargo also looks for a station if you remove its stop, clear its schedule

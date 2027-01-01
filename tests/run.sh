@@ -23,6 +23,7 @@
 #   stores cleanup stops and buffers
 #   fair   stops and trains that share something: all of them get their turn
 #   waits  buffers that leave things for stations, and loads that wait for a train that is nearly free
+#   shares items that fill a train together, stocks on two wires, and cargo from buffers
 #   changes removes, renames and rebuilds things in the middle of a trip
 #   speed  measures the mod with 500 stops and 300 trains
 #   panel  uses the panel as a player would, on player.zip, an empty map that has a player
@@ -74,6 +75,10 @@ remote.add_interface("waybill-test-hook", {
     end
   end,
   stop = function(entity) return stops.get(entity) end,
+  dispatch = function(entity)
+    storage.round.tick = game.tick
+    return dispatch.look(stops.get(entity))
+  end,
   points = function(entity) points.check(stops.get(entity)) end,
   unused = function(unit) return storage.unused[unit] ~= nil end,
   count = function() return table_size(storage.stops) end,
@@ -102,6 +107,8 @@ remote.add_interface("waybill-test-hook", {
   stock = function(entity) local stop = stops.get(entity) return files.wires.amount(stop, stop.lines[1]) end,
   trip = function(train) return storage.trips[train.id] end,
   errand = function(train) return storage.errands[train.id] end,
+  check_fuel = function(train) errands.check_fuel(storage.trains[train.id]) end,
+  kept = function(train) return storage.kept_depots[train.id] end,
   -- As if the train had stood at its last stop for 30 seconds.
   stand = function(train)
     local trip = storage.trips[train.id]
@@ -276,13 +283,18 @@ run_waits() {
   factorio waits --create "$(win "$work/waits/map.zip")" &&
     factorio waits --benchmark "$(win "$work/waits/map.zip")" --benchmark-ticks 6100
 }
+run_shares() {
+  prepare shares
+  factorio shares --create "$(win "$work/shares/map.zip")" &&
+    factorio shares --benchmark "$(win "$work/shares/map.zip")" --benchmark-ticks 6100
+}
 run_speed() {
   prepare speed
   factorio speed --create "$(win "$work/speed/map.zip")" &&
     factorio speed --benchmark "$(win "$work/speed/map.zip")" --benchmark-ticks 2800
 }
 
-all=${RUNS:-save trips depots panel changes rules choices points goods alerts copies edges mishaps twists waiting parked exact stalled strays rescue fleet stores fair waits}
+all=${RUNS:-save trips depots panel changes rules choices points goods alerts copies edges mishaps twists waiting parked exact stalled strays rescue fleet stores fair waits shares}
 # The game can also crash after the last check.
 # At most four at once, or the computer runs out of memory.
 for run in $all; do

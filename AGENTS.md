@@ -41,7 +41,9 @@ These were decided with the owner. Don't change them without asking.
   until it goes there, or else two trains could wait for each other.
 - The items that one stop requests take turns. Of equally urgent loads, the one with the item that has waited longest goes
   first, before the priority of the provider and the size of the load. Within a train, that item is loaded first too. A
-  load is only an item's turn if it brings at least half of what the best load could bring of it now.
+  load is only an item's turn if it brings at least half of what the best load could bring of it now. If that counts for none
+  of its items, it is the turn of the one that it brings most of. Or else a provider with a high priority and little stock
+  could send small loads of one item forever, and the others would never come.
 - A load waits for a train that is nearly free only if that one should be at the provider earlier than the idle one. A map
   setting says how long at most, with 25 seconds as its default, and 0 turns it off. Urgent loads never wait.
 - A wire point with a wire is never removed because a setting changed.
@@ -68,7 +70,8 @@ These were decided with the owner. Don't change them without asking.
 - A station that requests and provides the same item on the same network is a mistake, unless it is a buffer. That is a
   mode of its own, with the lines and settings of a station. Buffers choose their trains last, leave what another station waits for, and never supply
   each other. That counts for all that a station still wants, also if a train is in its way, and once for a stock that
-  several stops provide.
+  several stops provide. Items that fill a train only together are kept too. Cargo that comes from a buffer never goes to
+  another one, also after its trip has ended early.
 - The mod follows the priority and the train limit in the game's own train stop window.
 - Everything is on all networks until the player limits it. No network means all, never none.
 - Trains in a train group share their networks. The lines of a stop follow the networks of the stop,
