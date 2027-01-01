@@ -1,0 +1,222 @@
+# Waybill
+
+Tell each train stop what it needs and what it provides. Waybill sends the trains.
+You handle loading and unloading. You don't need a special combinator.
+
+Waybill is still in development.
+
+## Your first trip
+
+You want to keep 50 small electric poles at your wall. You already have 20.
+Here's how to ask for the other 30.
+
+1. At the stop that provides poles, connect your chests to the stop with a red wire.
+   Open the stop, click **Waybill** and set **Mode** to **Station**.
+   Add a **Provide** line, pick small electric poles and select **R** for **In stock**.
+2. At the wall, connect the chest with the 20 poles to the stop with a red wire.
+   Set a constant combinator to 50 small electric poles. Connect it to the stop
+   with a green wire.
+3. Open **Waybill** at the wall and choose **Station**. Add a **Request by wire**
+   line. Select **G** for **Wanted** and **R** for **In stock**.
+   Leave **Smallest load** blank.
+4. Check **Configuration** at both stops. Count from the stop along the track.
+   Make sure the cargo wagons line up with your inserters. Set up the inserters
+   to load poles at the first stop and unload them at the wall.
+5. Open an empty train with a cargo wagon. Remove any regular stops from its
+   schedule and click **Switch to automatic** if it's in manual mode.
+   Leave **Networks** on **All**.
+
+Waybill requests 30 poles. If the first stop can provide all 30 and the train
+has enough space, it waits for at least 30 before leaving. Your inserters can
+load extra poles. At the wall, the train waits until it's empty.
+
+## Requests and provides
+
+- **Request** — Pick an item and type the total you want under **Wanted**.
+  Waybill counts what's in stock and what's already on the way.
+- **Provide** — Pick an item trains can take. Set **Always keep here** to
+  leave some behind.
+- **Request by wire** — Set the total you want for each item on one wire.
+  Use the other wire for **In stock**.
+- **Provide by wire** — Trains can take the items on the **In stock** wire.
+
+A stop can have one **Request by wire** line and one **Provide by wire** line.
+Each wire can carry many items. Select both **R** and **G** for stock to add
+the two counts. A negative number never means a request.
+
+## How much does a train bring?
+
+For amounts you type, trains bring full stacks. Leave **Smallest load** blank
+to wait for a full train. A smaller load can come when less than a quarter
+of what you want is in stock or on the way. It fills at least one wagon, or
+brings everything that's missing. With a blank **Smallest load**, a wire request
+can send a train for even one item. A stop gets one small load like that at a
+time, and what's still missing comes later.
+
+Items for the same stop can share a train. If one of them is worth a trip,
+smaller amounts of the others can come along. An item with its own
+**Smallest load** always has to meet it, even on a shared train.
+
+You can type math in the number boxes. For example, `10 * s` means 10 stacks.
+On a wire line, Waybill uses each item's own stack size.
+
+Several items can share a wagon. From when a train is sent until it's loaded,
+Waybill blocks the slots it doesn't need and sets a filter on the others,
+so each item keeps its space. A slot with a crossed-out circle is blocked.
+Your own filters and red bar come back afterwards.
+
+## Fluids and quality
+
+Click the item button of a line to pick an item or a fluid. For better items,
+pick the quality there too. Each quality counts as an item of its own, so a
+request for normal iron plates never brings rare ones.
+
+A fluid always fills all fluid wagons of a train. Two fluid wagons carry 100,000,
+so **Wanted** has to be at least that much, also in a wire request. A train brings one fluid at a time.
+Connect your tanks to the stop with a wire, just like chests.
+Fluids have no stacks, so `s` doesn't work for them.
+
+Give fluids their own stops and trains. Waybill can't stop a pump, so a train with
+both kinds of wagons may get a fluid that nobody asked for.
+
+## What goes in which wagon?
+
+Every place of a stop has a **wire point**. It's a small connector in the middle of
+the track, below the locomotive or wagon that stands there. Connect a red or green wire
+to it, and it sends:
+
+| Where the train is | What it sends |
+| --- | --- |
+| Loading at a station | What this wagon still needs |
+| Unloading at a station | What is in this wagon |
+| At a depot or a fuel stop | What is in it. For a locomotive, that's its fuel |
+
+It also sends the signal **L** for a locomotive, **C** for a cargo wagon or **F** for a
+fluid wagon. Without a train, it sends nothing.
+
+To load a wagon, connect its wire point to one of these:
+
+- **Inserters** — Turn on **Set filters**. Use one inserter for each item, because
+  an inserter that still holds one item can't load another. A full hand can load
+  a few extra items. For exact amounts, set **Override hand size** to 1.
+- **Requester chests** — Turn on **Set requests** and turn off **Read contents**.
+  Otherwise the chest counts its own items as part of the request.
+
+Don't join these wires with the ones you use for **In stock**, or the stop counts
+what the wagon needs as stock.
+
+A wagon hides its wire point, but you can still click it there with a wire in your hand.
+With an empty hand, that click opens the locomotive or cargo wagon.
+Wire points with wires stay when you change the mode or the configuration.
+Remove the wires and the ones you don't need go away.
+
+## Where can a train go?
+
+Leave **Networks** on **All** unless you want to keep routes separate.
+A line uses its stop's networks unless you turn on **Custom networks**.
+If you pick none, you use all networks. Trains in a group share their networks.
+
+To rename or delete networks, click the pencil button next to **Networks**.
+Nothing changes until you click **Done**. If you delete the only network that
+a stop, line or train uses, it switches to **All**.
+
+Set **Priority** and **Train limit** in the **Train stop** tab. A trip takes
+a place at both stops from the start. Set the limit to 0 to stop new trips. Trains
+already on their way still come in.
+
+Several stops can have the same name. Waybill always sends a train to the exact stop
+that you see in the line. If a circuit turns a stop off, it gets no new trains. One that
+is already on its way still comes, and waits there until the stop is on again. Your
+inserters can already load or unload it.
+
+If several stations can provide something, small loads that are needed at once go
+first. After that, the station with the highest priority does.
+
+A station also takes shorter trains, if their wagons line up with its
+**Configuration**. For example, a stop for 1L 4C also takes a 1L 2C train.
+If a train has locomotives at both ends, its wagons have to line up both ways.
+
+### Depots
+
+Idle trains wait at a depot. Each depot stop holds one train of any kind, up to its
+**Longest train**. You can also refuel or empty trains there. A train at a depot gets
+a trip when nothing has been loaded, unloaded or refueled for 5 seconds.
+
+If no depot is free, an idle train stays where it unloaded. No other train is sent to
+that station until it leaves. The line and the overview tell you. Build another depot
+to fix it. No train is sent to a station where one stands in manual mode, either.
+
+### Fuel stops
+
+A train goes to a fuel stop when a locomotive has less than a quarter of its fuel
+left. It gets no new trips until it has refueled. If no fuel stop is free, it waits at
+a depot. Without a fuel stop, refuel your trains at a depot or by hand.
+
+Put fuel and inserters at your fuel stops. A train leaves when all its fuel slots are
+full, or when nothing has been added for 5 seconds and it has enough. If it doesn't get
+enough fuel for 30 seconds, you get an alert. You can also keep your own interrupts for
+refueling.
+
+Every locomotive needs a locomotive place in the **Configuration** of the fuel stop.
+Wagons can stand anywhere. For example, a stop for 2L also takes a 1L 1C train.
+
+## Blueprints and copying
+
+Blueprints keep the Waybill settings of a stop, its wire points and the wires on
+them. Networks are copied by name. If you don't have a network with that name,
+Waybill makes it.
+
+You can also copy settings from one stop to another, or networks from one
+locomotive to another, with the game's own copy and paste.
+
+In a blueprint with parameters, the items in Waybill's lines stay as they are. Change
+them after you build it.
+
+If you remove a stop and use undo, its settings come back too. The wires on its wire
+points don't.
+
+If a stop is destroyed and your robots build it again, its settings and wires
+come back. This also works for a stop that is set to **Not used**.
+
+## When something goes wrong
+
+A train waits until its load is complete, and at the other end until it's empty.
+If nothing moves for 30 seconds, you get an alert. No other train goes to that stop
+until the train moves on. You also get an alert if a train finds no way, waits at a
+stop that is turned off or has run out of fuel for 30 seconds, or if it doesn't move for
+2 minutes on its way, for example at a red signal.
+A train in manual mode keeps its trip and waits for you, without an alert.
+
+To end a trip, open the locomotive and click **Send it away**. A train with cargo
+goes to another station that has room for all of it. It can go back to the last stop
+of its trip after a minute. If no station can take it, the train waits at a depot and
+gets no trips.
+
+A train with cargo also looks for a station if you remove its stop, clear its schedule
+or change its wagons during a trip. Then it may go straight back to the same stop.
+
+If a wire is unplugged or broken, the lines that read it get no new trains, and you
+get an alert. For a new wire that doesn't reach anything yet, you only get a warning
+on the line.
+
+If a locomotive or wagon on a trip is destroyed, an alert tells you what the train
+carried, and the stop asks for it again.
+
+If a train without a trip has cargo that Waybill didn't order, it gets no trips until you
+unload it. The overview lists such trains. Trains with an artillery wagon get no trips.
+
+If you set a stop to **Not used**, trains already on their way finish their trip.
+
+## See what's happening
+
+Open a stop to see which train is coming or why a line is waiting.
+
+Open a locomotive to see its trip, its fuel and the load of each wagon.
+Open a cargo wagon to see what's in it, what to load and what to unload.
+The game has no window for fluid wagons, so check those at the locomotive.
+
+The **Waybill overview** button in the shortcut bar lists everything that needs
+a look, all trips, also those that wait or are paused, and your networks. Long lists start with 60 rows, and a button
+shows more. Click the magnifying glass to see the train or stop on the map.
+If you don't see the overview button, turn it on in the menu at the right end
+of the shortcut bar.

@@ -1,0 +1,1 @@
+-- Blueprints can have the settings of stops now. The game asks every script to start again because of this file.

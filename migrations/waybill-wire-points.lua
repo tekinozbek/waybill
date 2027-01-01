@@ -1,0 +1,2 @@
+-- Only for maps of test packages before the first release: stops now have wire points. A new migration makes the game
+-- call on_configuration_changed, which prepares them. Trains that are loading now say nothing, only the next ones.

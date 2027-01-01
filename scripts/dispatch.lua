@@ -1,0 +1,746 @@
+-- Decides for each stop if a train is sent, and says for each line why or why not. The same code does both, so
+-- they always agree. The answer is kept in line.status = { kind = "fine", "coming", "paused" or "waiting", text, normal = true if it only waits for its turn }.
+--   storage.providers        providers[item] = list of { stop = unit number, line = line id }, new in each round
+--   storage.wire_providers   the same list for the lines that provide by wire
+--   line.items               what a line that provides by wire has, as { [item] = amount }
+--   stop.waiting             since when a request of this stop has waited for a train
+-- A need is one item that a stop still wants:
+--   { line, item, space = how much is still to come, wire = true if a wire asks for it, nearly_out, smallest,
+--     why = the reason why no train comes }
+local networks = require("scripts.networks")
+local check = require("scripts.check")
+local wires = require("scripts.wires")
+local trains = require("scripts.trains")
+local trips = require("scripts.trips")
+local errands = require("scripts.errands")
+local amounts = require("scripts.amounts")
+local goods = require("scripts.goods")
+local util = require("util")
+
+local dispatch = {}
+
+local NEARLY_OUT = 1 / 4 -- of the room
+local MOST_TRIES = 3 -- trains whose way is checked for one stop in one round. The last one is whichever had to wait
+-- longest for that, so that all of them get their turn.
+local MOST_TRIPS = 3 -- for one stop in one round
+local MANY = 10 -- needs. Looking at more takes long, so such a stop gets only one trip in one round.
+local MOST_REASONS = 2 -- that a line by wire shows
+
+function dispatch.init()
+  storage.providers = storage.providers or {}
+  storage.wire_providers = storage.wire_providers or {}
+end
+
+function dispatch.find_providers()
+  local providers, by_wire = {}, {}
+  for unit_number, stop in pairs(storage.stops) do
+    for where, tick in pairs(stop.no_way or {}) do
+      if trains.is_new_way(tick) then stop.no_way[where] = nil end
+    end
+    if stop.kind == "station" and stop.entity.valid then
+      for _, line in ipairs(stop.lines) do
+        local entry = { stop = unit_number, line = line.id }
+        if line.way == "provide" and line.whole then
+          by_wire[#by_wire + 1] = entry
+        elseif line.way == "provide" and line.item then
+          providers[line.item] = providers[line.item] or {}
+          table.insert(providers[line.item], entry)
+        end
+      end
+    end
+  end
+  storage.providers, storage.wire_providers = providers, by_wire
+end
+
+local function number(amount) return util.format_number(amount) end
+local FLUID_STACKS = 40 -- a load of a fluid counts like this many stacks, a cargo wagon
+local function stacks(amount, item) return goods.is_fluid(item) and FLUID_STACKS or math.ceil(amount / goods.stack(item)) end
+-- How much of a fluid can go depends on the train, see trains.put.
+local function full_stacks(amount, item)
+  local stack = goods.stack(item)
+  if not stack then return math.max(0, amount) end
+  return math.max(0, math.floor(amount / stack) * stack)
+end
+
+local function line_of(stop, id)
+  for _, line in ipairs(stop.lines) do if line.id == id then return line end end
+end
+
+-- The items that a line by wire leaves out, because another line of the stop is about them. Without this, a
+-- stop could give away what it asks for. Gives { [item] = the way of the other line }.
+local function left_out(stop, line)
+  local items, mine = {}, networks.of(stop, line)
+  for _, other in ipairs(stop.lines) do
+    if other ~= line and (networks.meet(mine, networks.of(stop, other)) or (line.way == "request" and other.way == "request")) then
+      if other.item and not other.whole then
+        items[other.item] = items[other.item] == "provide" and "provide" or other.way
+      elseif line.way == "provide" and other.whole and other.way == "request" then
+        for item in pairs(wires.read(stop, wires.colors(stop, other, "wanted"))) do items[item] = "request" end
+      end
+    end
+  end
+  return items
+end
+
+-- What a provide line can give of an item now. The second answer is true if its math doesn't work for this item.
+local function to_give(stop, line, item)
+  local stock, hold, mistake = wires.amount(stop, line, item), amounts.of(line, "hold", item)
+  if mistake or not stock then return 0, mistake end
+  return math.max(0, stock - hold - trips.promised(stop, line, item))
+end
+
+-- What the player reads when this is the reason. The reason with the highest step is shown, because that
+-- provider is closest to sending a train.
+local function reason(step, kind, ...) return { step = step, kind = kind, text = { ... } } end
+
+-- The same, when it only has to wait for its turn. The player needn't do anything then.
+local function wait_for_turn(...)
+  local why = reason(6, "waiting", ...)
+  why.normal = true
+  return why
+end
+
+-- What is still to come for a line where the player typed an amount. Gives a need, or the reason why there is
+-- none.
+local function need_of(stop, line)
+  local item = line.item
+  local stock, coming = wires.amount(stop, line), trips.coming(stop, line, item)
+  local space = line.room - stock - coming
+  if space <= 0 and stock < line.room then
+    return nil, reason(0, "fine", "waybill.enough-shared", number(stock), number(line.room), number(coming))
+  end
+  if space <= 0 then return nil, reason(0, "fine", "waybill.enough", number(stock), number(line.room)) end
+  local stack = goods.stack(item) or 1
+  if full_stacks(space, item) == 0 then return nil, reason(0, "fine", "waybill.under-a-stack", number(space), number(stack)) end
+  return {
+    line = line, item = item, space = full_stacks(space, item), wanted = line.room, nearly_out = stock + coming < line.room * NEARLY_OUT,
+    smallest = line.smallest and math.ceil(line.smallest / stack) * stack,
+  }
+end
+
+-- For an item of a line by wire where the math in a box doesn't work.
+local function no_math(item, field)
+  return { item = item, why = reason(8, "waiting", "waybill.math-item", { "waybill." .. field }) }
+end
+
+-- The same for a request by wire, for each item. Also gives the items that are wanted, and those that can't be
+-- requested. The last answer is true if some are left to other lines.
+local function needs_by_wire(stop, line)
+  local needs, wanted, mistakes, skip, others = {}, {}, {}, left_out(stop, line), false
+  for item, count in pairs(wires.read(stop, wires.colors(stop, line, "wanted"))) do
+    local space = count - wires.amount(stop, line, item) - trips.coming(stop, line, item)
+    if skip[item] then
+      others = true
+      if skip[item] == "provide" and space > 0 then
+        mistakes[#mistakes + 1] = { item = item, why = reason(8, "waiting", "waybill.wire-both-ways") }
+      end
+    else
+      wanted[item] = count
+      local smallest, mistake = amounts.of(line, "smallest", item)
+      -- Without a smallest load, a train would come for the few items that an inserter holds.
+      if space > 0 and not smallest and space <= trips.in_hands(stop, item) then space = 0 end
+      if space > 0 and mistake then
+        mistakes[#mistakes + 1] = no_math(item, "smallest")
+      elseif space > 0 then
+        needs[#needs + 1] = { line = line, item = item, space = space, wire = true, wanted = count, smallest = smallest }
+      end
+    end
+  end
+  return needs, wanted, mistakes, others
+end
+
+-- All needs of a stop, and what is known about its lines: { [line id] = { needs, wanted, mistakes, why,
+-- others = true if other lines of the stop are about some of what the wire asks for } }.
+local function look_at_requests(stop)
+  local needs, lines = {}, {}
+  for _, line in ipairs(stop.lines) do
+    if line.way == "request" and not line.trouble and not check.line(stop, line) then
+      local about = {}
+      if line.whole then
+        about.needs, about.wanted, about.mistakes, about.others = needs_by_wire(stop, line)
+      else
+        local need, why = need_of(stop, line)
+        about.needs, about.why = { need }, why
+      end
+      for _, need in ipairs(about.needs) do needs[#needs + 1] = need end
+      lines[line.id] = about
+    end
+  end
+  return needs, lines
+end
+
+-- The stations that have something for these needs: { stop, places = free places by its train limit,
+-- gives = { [need] = list of { line, amount, networks, trouble, shared = true if the stop has the same stock } } }.
+local function find_providers_for(stop, needs)
+  local list, by_stop, trouble = {}, {}, {}
+  local force, surface = stop.entity.force, stop.entity.surface
+  local function add(need, entry)
+    local from = storage.stops[entry.stop]
+    if not from or from == stop or from.kind ~= "station" or not from.entity.valid then return end
+    if from.entity.force ~= force or from.entity.surface ~= surface then return end
+    local line = line_of(from, entry.line)
+    if not line or line.way ~= "provide" then return end
+    if line.whole and not (line.items and line.items[need.item]) or not line.whole and line.item ~= need.item then return end
+    local theirs = networks.of(from, line)
+    if not networks.meet(networks.of(stop, need.line), theirs) then return end
+    local provider = by_stop[entry.stop]
+    if not provider then
+      provider = { stop = from, places = trips.free_places(from.entity), held = trips.held(from.entity), idle = errands.occupant(from.entity), in_the_way = { errands.in_the_way(from.entity) }, gives = {} }
+      by_stop[entry.stop], list[#list + 1] = provider, provider
+    end
+    provider.closed = provider.closed or trains.is_closed(from.entity)
+    if trouble[line] == nil then
+      trouble[line] = (line.trouble or check.line(from, line) or not from.entity.connected_rail) and true or false
+    end
+    provider.gives[need] = provider.gives[need] or {}
+    local amount, mistake = 0, false
+    local shared = wires.same_stock(from, line, stop, need.line, need.item)
+    if not trouble[line] and not shared and not provider.closed then amount, mistake = to_give(from, line, need.item) end
+    table.insert(provider.gives[need], { line = line, networks = theirs, trouble = trouble[line] or mistake, shared = shared, amount = amount })
+  end
+  for _, need in ipairs(needs) do
+    for _, entry in ipairs(storage.providers[need.item] or {}) do add(need, entry) end
+    for _, entry in ipairs(storage.wire_providers) do add(need, entry) end
+  end
+  return list
+end
+
+-- The free trains of each class, and why the others aren't free. Only trains that were free when this round
+-- began count. So the stops choose in the right order, also when a train gets free in the middle of a round.
+local function find_free(force)
+  local free, any = {}, false
+  for _, class in ipairs(trains.classes()) do
+    if class.force == force.index then
+      any = true
+      local about = { class = class, records = {} }
+      for _, record in ipairs(class.records) do
+        local not_free = trains.seems_not_free(record)
+        if not not_free and record.since > storage.round.tick then not_free = "busy" end
+        if not not_free then
+          about.records[#about.records + 1] = record
+        elseif not about.why or not_free == "busy" then
+          about.why = { not_free, record.id }
+        end
+      end
+      free[#free + 1] = about
+    end
+  end
+  return free, any
+end
+
+-- If a stop has room for all of a load that is on a train already, this gives the load for a trip there.
+function dispatch.takes(stop, load, ids)
+  local parts = {}
+  for i, part in ipairs(load) do
+    for _, line in ipairs(stop.lines) do
+      if line.way == "request" and not line.trouble and (line.whole or line.item == part.item) and networks.meet(ids, networks.of(stop, line)) and not check.line(stop, line) then
+        local colors = wires.colors(stop, line, "stock")
+        local wanted = not line.whole and line.room or not left_out(stop, line)[part.item] and wires.read(stop, wires.colors(stop, line, "wanted"))[part.item] or 0
+        if wanted - wires.amount(stop, line, part.item) - trips.coming(stop, line, part.item) >= part.amount then
+          parts[i] = { item = part.item, amount = part.amount, from_wires = {}, to_wires = colors }
+          break
+        end
+      end
+    end
+    if not parts[i] then return end
+  end
+  return parts
+end
+
+-- Why a provider can't fill one need alone, or nil if only a free train is missing.
+local function why_not(stop, need, provider, given, free, any_train)
+  local force, name, item = stop.entity.force, provider.stop.entity.backer_name, need.item
+  if given.trouble then return reason(1, "waiting", "waybill.provider-trouble", name) end
+  if provider.closed then
+    local why = reason(1, "waiting", "waybill.provider-closed", name)
+    why.normal = true
+    return why
+  end
+  if given.shared then return reason(1, "waiting", "waybill.same-stock", name) end
+  if provider.held then return reason(1, "waiting", "waybill.stop-held", provider.held, name) end
+  local mine, theirs = networks.of(stop, need.line), given.networks
+  local serves, fits, other = false, false, nil
+  local least, biggest, why = nil, 0, nil
+  for _, about in ipairs(free) do
+    local class = about.class
+    if networks.meet(mine, theirs, class.networks) then
+      serves = true
+      if about.why and about.why[1] == "other-cars" then other = about.why[2] end
+      if provider.fits[class] then
+        local full, wagon = trains.capacity(class.facts, item)
+        if full > 0 then
+          fits = true
+          local amount = goods.is_fluid(item) and full or need.smallest or (need.wire and 1) or (need.nearly_out and math.min(wagon, need.space)) or full
+          least, biggest = math.min(least or amount, amount), math.max(biggest, full)
+          if #about.records > 0 then why = "free" elseif why ~= "free" and (not why or about.why[1] == "busy") then why = about.why end
+        end
+      end
+    end
+  end
+  if not any_train then return reason(2, "waiting", "waybill.no-trains-yet") end
+  if not serves then return reason(2, "waiting", "waybill.no-train", networks.names(force, mine, theirs)) end
+  if not fits and other then return reason(3, "waiting", "waybill.train-other-cars", other) end
+  if not fits then return reason(3, "waiting", "waybill.no-fit", name) end
+  if need.smallest and need.smallest > biggest then
+    return reason(3, "waiting", "waybill.smallest-too-big-for-trains", number(need.smallest), number(biggest))
+  end
+  if need.space < least then
+    if goods.is_fluid(item) then
+      if need.wanted < least then return reason(4, "waiting", "waybill.fluid-too-little", number(need.wanted), number(least)) end
+      return reason(4, "fine", "waybill.fluid-room", number(need.space), number(least))
+    end
+    if need.wire and need.smallest > need.wanted then
+      return reason(4, "waiting", "waybill.smallest-over-wanted", number(need.smallest), number(need.wanted))
+    end
+    if need.smallest then return reason(4, "fine", "waybill.room-smallest", number(need.space), number(need.smallest)) end
+    return reason(4, "fine", "waybill.room-full", number(need.space), number(least), number(math.ceil(need.line.room * NEARLY_OUT)))
+  end
+  local gives = need.wire and given.amount or full_stacks(given.amount, item)
+  if gives < least then return reason(5, "waiting", "waybill.provider-low", name, number(gives), number(least)) end
+  if why == "free" then return end
+  if why[1] == "busy" then return wait_for_turn("waybill.trains-busy") end
+  if why[1] == "settling" then return wait_for_turn("waybill.train-settling", why[2]) end
+  return reason(6, "waiting", "waybill.train-" .. why[1], why[2])
+end
+
+-- What goes first in a train: small orders by wire, then what is nearly out, then the rest. While a small load
+-- is on its way, the next order by wire only fills up what is left.
+local function in_order(needs, small_coming)
+  local groups = { {}, {}, {} }
+  for _, need in ipairs(needs) do
+    local at_once = need.wire and not need.smallest
+    table.insert(groups[at_once and (small_coming and 3 or 1) or need.nearly_out and 2 or 3], need)
+  end
+  -- Of the rest, what follows the player's own smallest load comes first, because it can't take less.
+  table.sort(groups[3], function(a, b)
+    if (a.smallest ~= nil) ~= (b.smallest ~= nil) then return a.smallest ~= nil end
+    if (a.wire or false) ~= (b.wire or false) then return not a.wire end
+    if a.line.id ~= b.line.id then return a.line.id < b.line.id end
+    return a.item < b.item
+  end)
+  local list = {}
+  for _, group in ipairs(groups) do for _, need in ipairs(group) do list[#list + 1] = need end end
+  return list
+end
+
+-- The load that a train of this class would take from a provider, or nil if it isn't worth a trip.
+local function make_load(stop, needs, provider, class, small_coming)
+  local wagons, load = trains.empty_wagons(class.facts), {}
+  local worth, urgent, small, used = false, false, false, 0
+  for _, need in ipairs(needs) do
+    local gives, given = 0, nil
+    for _, one in ipairs(provider.gives[need] or {}) do
+      if one.amount > gives and networks.meet(networks.of(stop, need.line), one.networks, class.networks) then gives, given = one.amount, one end
+    end
+    local amount = math.min(need.space, gives, given and trains.room(wagons, need.item) or 0)
+    if not need.wire then amount = full_stacks(amount, need.item) end
+    if amount > 0 and amount >= (need.smallest or 0) then
+      amount = trains.put(wagons, need.item, amount)
+    end
+    if amount > 0 and amount >= (need.smallest or 0) then
+      load[#load + 1] = { item = need.item, amount = amount, need = need, given = given }
+      used = used + stacks(amount, need.item)
+      if need.smallest then
+        worth = true
+      elseif need.wire then
+        small = small or not small_coming
+      elseif need.nearly_out then
+        local _, wagon = trains.capacity(class.facts, need.item)
+        if amount >= math.min(wagon, need.space) then worth, urgent = true, true end
+      end
+    end
+  end
+  if #load == 0 then return end
+  worth = worth or trains.is_full(wagons, load)
+  if not worth and not small then return end
+  return { parts = load, urgent = urgent or small, small = small and not worth, used = used }
+end
+
+-- The same, but if that load isn't worth a trip, another one may be: what goes first can take the room that something
+-- else needs for its smallest load. So each need may go first.
+local MOST_FIRST = 5
+local function best_load(stop, needs, provider, class, small_coming)
+  local load = make_load(stop, needs, provider, class, small_coming)
+  if load or #needs == 1 then return load end
+  local count = 0
+  for _, first in ipairs(needs) do
+    local gives = false
+    for _, one in ipairs(provider.gives[first] or {}) do gives = gives or one.amount > 0 end
+    if gives then
+      count = count + 1
+      if count > MOST_FIRST then return end
+      if count > 1 then
+        local order = { first }
+        for _, need in ipairs(needs) do if need ~= first then order[#order + 1] = need end end
+        load = make_load(stop, order, provider, class, small_coming)
+        if load then return load end
+      end
+    end
+  end
+end
+
+-- If a is the better choice: what is needed at once, then the priority of the provider, then a train that is already at
+-- one of the stops, so that it needn't make room, then the bigger load, then the shorter way.
+local function better(a, b)
+  if a.load.urgent ~= b.load.urgent then return a.load.urgent end
+  if a.priority ~= b.priority then return a.priority > b.priority end
+  if a.here ~= b.here then return a.here end
+  if a.load.used ~= b.load.used then return a.load.used > b.load.used end
+  if a.distance ~= b.distance then return a.distance < b.distance end
+  return a.record.id < b.record.id
+end
+
+local function waited_longer(a, b)
+  if a.no_way ~= b.no_way then return a.no_way < b.no_way end
+  return better(a, b)
+end
+
+-- Keeps the first few choices in this order.
+local function offer(choices, choice, before)
+  local place = #choices + 1
+  while place > 1 and before(choice, choices[place - 1]) do place = place - 1 end
+  if place > MOST_TRIES then return end
+  -- Most trains aren't kept, so the caller uses the same table for all of them.
+  local kept = {}
+  for key, value in pairs(choice) do kept[key] = value end
+  table.insert(choices, place, kept)
+  choices[MOST_TRIES + 1] = nil
+end
+
+-- The choices to try now: the best ones that aren't known to have no way, and the one that waited longest.
+local function to_try(best, oldest)
+  local list, have = {}, {}
+  for i = 1, math.min(#best, MOST_TRIES - 1) do list[i], have[best[i].record.id .. " " .. best[i].from.stop.entity.unit_number] = best[i], true end
+  for _, choice in ipairs(oldest) do
+    if not have[choice.record.id .. " " .. choice.from.stop.entity.unit_number] then
+      list[#list + 1] = choice
+      break
+    end
+  end
+  return list
+end
+
+-- The way from a provider to a stop is the same for all trains, but only some can go back the way they came.
+local function way_on(stop, facts) return stop.entity.unit_number .. (facts.front and facts.back and " both" or "") end
+
+local function has_way(stop, choice)
+  local record, from = choice.record, choice.from.stop
+  local facts = trains.facts(record)
+  return trains.remember_way(record, from.entity.unit_number, trains.can_reach(record.train, { from.entity }))
+    and trains.remember_way(from, way_on(stop, facts), trains.can_go_on(facts, from.entity, stop.entity))
+end
+
+-- If the provider still gives this part of a load. It had its own turn some ticks ago.
+local function still_gives(from, part)
+  local line = part.given.line
+  if line.trouble or check.line(from, line) then return false end
+  if line.whole and left_out(from, line)[part.item] then
+    line.items[part.item] = nil
+    return false
+  end
+  return to_give(from, line, part.item) >= part.amount
+end
+
+-- What is known about a train and a provider may be a little old, so look again before the train is sent.
+local function still_good(stop, choice)
+  if trains.is_closed(choice.from.stop.entity) then return false end
+  local record = choice.record
+  trains.look_again(record)
+  if trains.not_free(record) then return false end
+  local facts, own = trains.facts(record), trains.settings(record).networks
+  wires.check(choice.from.stop)
+  for _, part in ipairs(choice.load.parts) do
+    if not still_gives(choice.from.stop, part) then return false end
+    if not networks.meet(networks.of(stop, part.need.line), part.given.networks, own) then return false end
+  end
+  return trains.can_take(facts, choice.load.parts) and trains.fits(facts, stop) and trains.fits(facts, choice.from.stop)
+end
+
+-- If nobody on these networks provides the item, somebody on another network may.
+local function nobody_provides(stop, need)
+  local item, force = need.item, stop.entity.force
+  local mine = networks.of(stop, need.line)
+  if not next(mine) then return reason(0, "waiting", "waybill.nobody-provides", goods.name(item)) end
+  for _, list in ipairs({ storage.providers[item] or {}, storage.wire_providers }) do
+    for _, entry in ipairs(list) do
+      local from = storage.stops[entry.stop]
+      local line = from and from ~= stop and from.entity.valid and from.entity.force == force and from.entity.surface == stop.entity.surface and line_of(from, entry.line)
+      if line and line.way == "provide" and ((not line.whole and line.item == item) or (line.whole and line.items and line.items[item])) then
+        return reason(0, "waiting", "waybill.provided-elsewhere", networks.names(force, mine), goods.name(item), from.entity.backer_name, networks.names(force, networks.of(from, line)))
+      end
+    end
+  end
+  return reason(0, "waiting", "waybill.nobody-on-network", networks.names(force, mine), goods.name(item))
+end
+
+local function because(need, why)
+  if why and (not need.why or why.step > need.why.step) then need.why = why end
+end
+
+-- Sends a train to this stop if it can, and says if it did. If not, each need knows why.
+local function send(stop, needs)
+  local entity = stop.entity
+  local free, any_train = find_free(entity.force)
+  local providers, best, oldest = find_providers_for(stop, needs), {}, {}
+  local small_coming, places = trips.small_one_coming(stop), trips.free_places(entity)
+  local order = in_order(needs, small_coming)
+  -- The first part of the way has failed, or else the second.
+  local function no_way(record, from, load)
+    local first = trains.no_way_since(record, from.unit_number) > 0
+    for _, part in ipairs(load.parts) do
+      because(part.need, first and reason(7, "waiting", "waybill.no-path-to-provider", record.id, from.backer_name)
+        or reason(7, "waiting", "waybill.no-path-from-provider", record.id, from.backer_name, entity.backer_name))
+    end
+  end
+  -- An idle train that has nowhere else to go is in the way of all others.
+  local idle = errands.occupant(entity)
+  local function in_the_way(load, at, id, text)
+    for _, part in ipairs(load.parts) do because(part.need, reason(8, "waiting", text, id, at.backer_name)) end
+  end
+  local here = { errands.in_the_way(entity) }
+  local function blocked(record, from, load)
+    for _, one in ipairs({ { entity, here }, { from.stop.entity, from.in_the_way } }) do
+      local at, other = one[1], one[2]
+      if other[1] and other[1] ~= record.id then
+        in_the_way(load, at, other[1], other[2])
+        return true
+      end
+    end
+    return false
+  end
+  local held = trips.held(entity)
+  if held then
+    for _, need in ipairs(needs) do
+      because(need, reason(9, "waiting", "waybill.stop-held", held, entity.backer_name))
+      need.why.quiet = true
+    end
+    return false
+  end
+  for _, provider in ipairs(providers) do
+    local at, priority = provider.stop.entity.position, provider.stop.entity.train_stop_priority
+    provider.fits = {}
+    local full_stop
+    for _, about in ipairs(free) do
+      local class = about.class
+      provider.fits[class] = class.surface == entity.surface.index and trains.class_fits(class, stop) and trains.class_fits(class, provider.stop)
+      local load = provider.fits[class] and not provider.held and #about.records > 0 and best_load(stop, order, provider, class, small_coming)
+      if load then
+        local since, told = trains.no_way_since(provider.stop, way_on(stop, class.facts)), false
+        local choice, unit_number = { from = provider, load = load, priority = priority }, provider.stop.entity.unit_number
+        local may_block = here[1] or provider.in_the_way[1]
+        if places <= 0 then
+          full_stop = entity
+        elseif provider.places <= 0 then
+          full_stop = full_stop or provider.stop.entity
+        end
+        for _, record in ipairs(places > 0 and provider.places > 0 and about.records or {}) do
+          if not (may_block and blocked(record, provider, load)) then
+            local head = class.at[record.id]
+            choice.record, choice.distance = record, math.abs(head.x - at.x) + math.abs(head.y - at.y)
+            choice.here = record == idle or record == provider.idle
+            choice.no_way = math.max(since, trains.no_way_since(record, unit_number))
+            offer(oldest, choice, waited_longer)
+            if trains.is_new_way(choice.no_way) then
+              offer(best, choice, better)
+            elseif not told then
+              no_way(record, provider.stop.entity, load)
+              told = true
+            end
+          end
+        end
+      end
+    end
+    for _, need in ipairs(needs) do
+      for _, given in ipairs(provider.gives[need] or {}) do
+        local why = why_not(stop, need, provider, given, free, any_train)
+        if not why then
+          if full_stop then
+            why = wait_for_turn("waybill.limit", full_stop.backer_name)
+            why.quiet = true
+          else
+            why = wait_for_turn("waybill.trains-busy")
+          end
+        end
+        -- It isn't its turn yet, whatever the trains do.
+        if why.step == 6 and small_coming and need.wire and not need.smallest then why = reason(6, "fine", "waybill.small-coming") end
+        because(need, why)
+      end
+    end
+  end
+
+  for _, choice in ipairs(to_try(best, oldest)) do
+    local train, from = choice.record.train, choice.from.stop.entity
+    if still_good(stop, choice) then
+      local reached = has_way(stop, choice)
+      local ready = reached
+      for _, at in ipairs(ready and { entity, from } or {}) do
+        if ready and not errands.make_room(at, train.id) then
+          ready = false
+          in_the_way(choice.load, at, errands.in_the_way(at))
+        end
+      end
+      if ready then
+        local load = {}
+        for i, part in ipairs(choice.load.parts) do
+          load[i] = {
+            item = part.item, amount = part.amount, line = part.given.line.id,
+            from_wires = wires.colors(choice.from.stop, part.given.line, "stock"), to_wires = wires.colors(stop, part.need.line, "stock"),
+          }
+        end
+        trips.start(train, from, entity, load, choice.load.small)
+        return true
+      end
+      if not reached then no_way(choice.record, from, choice.load) end
+    end
+  end
+  for _, need in ipairs(needs) do need.why = need.why or nobody_provides(stop, need) end
+  return false
+end
+
+local function describe(list)
+  local text = { "" }
+  for i = 1, math.min(#list, 3) do
+    if i > 1 then text[#text + 1] = " " end
+    text[#text + 1] = trips.describe(list[i])
+  end
+  return text
+end
+
+-- What the line says before the trips: "coming" if any of them goes on.
+local function kind_of(list)
+  for _, trip in ipairs(list) do if trips.state(trip) == "coming" then return "coming" end end
+  return trips.state(list[1])
+end
+
+local function shown(why, list) return why and why.kind == "waiting" and not (why.quiet and #list > 0) end
+
+-- After its last trip in a round, a stop looks at the rest in the next one. Then a need has no reason yet.
+local function checking() return reason(0, "fine", "waybill.checking") end
+
+-- For a line of a stop that gets no trains now. Those on their way still come.
+local function shut_status(stop, line, shut)
+  local list = trips.of(stop, line.way == "provide" and "from" or "to", function(part) return line.whole or part.item == line.item end)
+  for i = #list, 1, -1 do
+    if line.way == "provide" and not trips.is_loading(list[i]) then table.remove(list, i) end
+  end
+  if #list == 0 then return shut end
+  local text = describe(list)
+  text[#text + 1] = " "
+  text[#text + 1] = shut.text
+  return { kind = kind_of(list), text = text }
+end
+
+local function request_status(stop, line, about)
+  local list = trips.of(stop, "to", function(part) return part.item == line.item end)
+  local why = about.why or (about.needs[1] and about.needs[1].why)
+  if #list == 0 then
+    why = why or checking()
+    return { kind = why.kind, text = why.text, normal = why.normal }
+  end
+  local text = describe(list)
+  if shown(why, list) then text[#text + 1] = " " text[#text + 1] = why.text end
+  return { kind = kind_of(list), text = text }
+end
+
+-- Adds the first of these reasons to a text.
+local function add_reasons(text, waits)
+  for i = 1, math.min(#waits, MOST_REASONS) do
+    if #text > 1 then text[#text + 1] = " " end
+    text[#text + 1] = { "waybill.for-item", goods.icon(waits[i].item), waits[i].why.text }
+  end
+  if #waits > MOST_REASONS then text[#text + 1] = { "waybill.more-waiting", #waits - MOST_REASONS } end
+end
+
+local function wire_request_status(stop, _, about)
+  local list = trips.of(stop, "to", function(part) return about.wanted[part.item] ~= nil end)
+  local waits, fine, unknown = {}, nil, false
+  for _, mistake in ipairs(about.mistakes) do waits[#waits + 1] = mistake end
+  for _, need in ipairs(about.needs) do
+    unknown = unknown or not need.why
+    if shown(need.why, list) then waits[#waits + 1] = need elseif need.why then fine = fine or need end
+  end
+  local text = #list > 0 and describe(list) or { "" }
+  add_reasons(text, waits)
+  if #list > 0 then return { kind = kind_of(list), text = text } end
+  if #waits > 0 then
+    local normal = true
+    for _, wait in ipairs(waits) do normal = normal and wait.why.normal end
+    return { kind = "waiting", text = text, normal = normal }
+  end
+  if unknown then return { kind = "fine", text = checking().text } end
+  if fine then return { kind = "fine", text = { "waybill.for-item", goods.icon(fine.item), fine.why.text } } end
+  local count = table_size(about.wanted)
+  if count == 0 then return { kind = "fine", text = { about.others and "waybill.wire-other-lines" or "waybill.nothing-wanted" } } end
+  return { kind = "fine", text = { "waybill.all-here", count } }
+end
+
+local function provide_status(stop, line)
+  local list = trips.of(stop, "from", function(part) return part.line == line.id end)
+  for i = #list, 1, -1 do
+    if list[i].stage == "bring" or list[i].stage == "unloading" then table.remove(list, i) end
+  end
+  local ready, mistakes = nil, {}
+  if line.whole then
+    local kinds = 0
+    for item in pairs(line.items) do
+      local amount, mistake = to_give(stop, line, item)
+      if mistake then mistakes[#mistakes + 1] = no_math(item, "hold") end
+      if amount > 0 then kinds = kinds + 1 end
+    end
+    ready = { "waybill.ready-kinds", kinds }
+  else
+    ready = { "waybill.ready", number(to_give(stop, line, line.item)) }
+  end
+  if #list == 0 and #mistakes == 0 then return { kind = "fine", text = ready } end
+  local text = describe(list)
+  if #list > 0 then text[#text + 1] = " " end
+  text[#text + 1] = ready
+  add_reasons(text, mistakes)
+  return { kind = #list > 0 and kind_of(list) or "waiting", text = text }
+end
+
+-- Looks at all lines of a stop. Gives true if that took long.
+function dispatch.look(stop)
+  local works = stop.kind == "station"
+  local has_rail = works and stop.entity.connected_rail ~= nil
+  -- A circuit may turn a stop off on purpose, so that needn't be looked at.
+  local shut = works and (not has_rail and { kind = "waiting", text = { "waybill.no-rail" } }
+    or trains.is_closed(stop.entity) and { kind = "waiting", text = { "waybill.closed" }, normal = true }) or nil
+  for _, line in ipairs(stop.lines) do
+    line.status, line.items = nil, nil
+    if works and line.way == "provide" and not line.trouble and not check.line(stop, line) then
+      if line.whole then
+        line.items = wires.read(stop, wires.colors(stop, line, "stock"))
+        for item in pairs(left_out(stop, line)) do line.items[item] = nil end
+      end
+      line.status = shut and shut_status(stop, line, shut) or provide_status(stop, line)
+    end
+  end
+  if not works then
+    stop.waiting = nil
+    return
+  end
+
+  local needs, lines = look_at_requests(stop)
+  if not shut then
+    for _ = 1, #needs > MANY and 1 or MOST_TRIPS do
+      if #needs == 0 or not send(stop, needs) then break end
+      stop.waiting = nil
+      needs, lines = look_at_requests(stop)
+    end
+  end
+  local waits = false
+  for _, line in ipairs(stop.lines) do
+    local about = lines[line.id]
+    if about and shut then
+      line.status = shut_status(stop, line, shut)
+    elseif about then
+      line.status = (line.whole and wire_request_status or request_status)(stop, line, about)
+      for _, need in ipairs(about.needs) do waits = waits or not need.why or need.why.kind == "waiting" end
+    end
+  end
+  stop.waiting = waits and (stop.waiting or game.tick) or nil
+  return #needs > MANY
+end
+
+return dispatch

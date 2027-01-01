@@ -1,0 +1,1 @@
+-- Trips can have an alert now, and trains can be sent away. The game asks every script to start again because of this file.

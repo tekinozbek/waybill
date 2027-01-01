@@ -1,0 +1,454 @@
+-- Trains without a trip go to a fuel stop if they need fuel, or else wait at a depot. If no depot is free, a train stays
+-- where it is, and no other train is sent there.
+--   storage.errands[train id] = { train, stop = the train stop, name = its name in the schedule, rail,
+--     kind = "fuel" or "depot", manual = true if the player has switched the train to manual mode,
+--     why = why it doesn't get there, see trains.trouble, or "dry" if it gets no fuel there, seen and since = what that
+--     looks like and since when, late = true if that is too long, alerted = the locomotive with the alert,
+--     has = what was on the train and in its locomotives, changed = when that was new, settled = true if it has been the
+--     same for a while }. A train at a depot gets no trips before that, so the player can fuel or empty it there.
+--   storage.at[unit number of a stop] = the id of the train that came there last
+--   storage.places = { fuel = list, depot = list } of { unit = unit number, force, surface, x, y, priority }, made new in
+--     each round
+-- In the record of a train (see trains.lua):
+--   thirsty   true if it needs fuel. It gets no trips then.
+--   resting   true if it had nothing to do in the last round, so it can go to a depot
+--   at        the unit number of the stop where it stood last
+--   stuck     true if no depot is free for it
+--   stuck_at  the unit number of the stop where it had to make room, but found no other place
+--   blocks    the station where another train comes, while this one is stuck there
+-- A train at a depot, or on its way there, still gets trips.
+local networks = require("scripts.networks")
+local trains = require("scripts.trains")
+local alerts = require("scripts.alerts")
+local goods = require("scripts.goods")
+
+local errands = {}
+
+local FOREVER = 4294967295 -- ticks. A train with cargo waits so long at a depot, because it may be full.
+
+local SETTLED = 300 -- ticks without a change at a depot, 5 seconds
+local LOW = 1 / 4 -- of the fuel that fits
+local MOST_TRIES = 3 -- places that are checked for one train in one round. The last one is whichever had to wait longest
+-- for that.
+
+function errands.init()
+  storage.errands = storage.errands or {}
+  storage.places = storage.places or { fuel = {}, depot = {} }
+  storage.at = storage.at or {}
+end
+
+local function find_places()
+  local places = { fuel = {}, depot = {} }
+  for unit_number, stop in pairs(storage.stops) do
+    local entity = stop.entity
+    if places[stop.kind] and entity.valid and entity.connected_rail then
+      local at = entity.position
+      table.insert(places[stop.kind], { unit = unit_number, force = entity.force.index, surface = entity.surface.index, x = at.x, y = at.y, priority = entity.train_stop_priority })
+    end
+  end
+  storage.places = places
+end
+
+-- If another train has a trip that still goes to this stop.
+local function expected(entity, id)
+  for other, trip in pairs(storage.trips) do
+    if other ~= id and trip.train.valid and (trip.to == entity or (trip.from == entity and (trip.stage == "pick-up" or trip.stage == "loading"))) then return true end
+  end
+  return false
+end
+
+function errands.arrive(entity, train)
+  if not storage.stops[entity.unit_number] then return end
+  storage.at[entity.unit_number] = train.id
+  local record = storage.trains[train.id]
+  if record then record.at = entity.unit_number end
+end
+
+-- The train without a trip that stands at a stop, as its record, or nil. The game doesn't count a train without a
+-- schedule.
+local function standing(entity)
+  local record = storage.trains[storage.at[entity.unit_number] or 0]
+  if record and record.train.valid and not storage.trips[record.id] and trains.is_at(record.train, entity) then return record end
+end
+
+-- Finds a train that the player drove to a stop by hand. The game doesn't say that it stands there.
+local CARS = { "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon" }
+function errands.notice(entity)
+  local rail = entity.connected_rail
+  if not rail or standing(entity) then return end
+  local x, y = rail.position.x, rail.position.y
+  for _, car in pairs(entity.surface.find_entities_filtered({ area = { { x - 3, y - 3 }, { x + 3, y + 3 } }, type = CARS })) do
+    local train = car.train
+    local record = storage.trains[train.id]
+    if record and not train.station and not storage.trips[train.id] and not storage.errands[train.id] and trains.is_at(train, entity) then
+      storage.at[entity.unit_number] = train.id
+      -- It may also touch the rail of a stop at the other end of the platform.
+      local other = record.at and storage.stops[record.at]
+      if not (other and other.entity.valid and trains.is_at(train, other.entity)) then record.at = entity.unit_number end
+      return
+    end
+  end
+end
+
+-- The player's own trains aren't sent away.
+local NOT_OURS = { manual = true, ["own-stops"] = true, elsewhere = true, ["no-wagons"] = true, ["other-cars"] = true }
+
+-- The train without a trip that stands at a station, as its record, or nil. Only trains that Waybill may send.
+function errands.occupant(entity)
+  local record = standing(entity)
+  if record and not storage.errands[record.id] and not NOT_OURS[trains.not_free(record)] then return record end
+end
+
+local function part(errand, record)
+  if not record.temporary or record.created_by_interrupt then return false end
+  if record.rail then return record.rail == errand.rail end
+  if trains.lost_rail(record) then return true end
+  local wait = record.wait_conditions and record.wait_conditions[1]
+  local named = record.station == errand.name or (errand.stop.valid and record.station == errand.stop.backer_name)
+  return named and wait ~= nil and (wait.type == "fuel_full" or wait.type == "full" or (wait.type == "time" and wait.ticks == FOREVER))
+end
+
+local function remove_stops(train, errand)
+  local schedule = train.get_schedule()
+  for index = schedule.get_record_count() or 0, 1, -1 do
+    if part(errand, schedule.get_record({ schedule_index = index })) then schedule.remove_record({ schedule_index = index }) end
+  end
+end
+
+local function clear_alert(errand)
+  if errand.alerted then alerts.clear(errand.alerted, alerts.TRAIN) end
+  errand.alerted = nil
+end
+
+-- Finds trains that don't get to their depot or fuel stop for too long, or get no fuel there.
+local function watch(errand)
+  local train = errand.train
+  local why, seen, most = trains.trouble(train, errand.stop)
+  if not why and errand.kind == "fuel" and errand.has and not train.manual_mode then why, seen, most = "dry", errand.has, trains.LATE end
+  if errand.seen ~= seen then errand.seen, errand.since = seen, game.tick end
+  errand.late = seen ~= nil and game.tick - errand.since >= most or nil
+  errand.why = (why ~= "no-fuel" or game.tick > errand.since) and why or nil
+  if errand.alerted ~= train.front_stock or not errand.late then clear_alert(errand) end
+  if errand.late then
+    errand.alerted = train.front_stock
+    alerts.show(errand.alerted, alerts.TRAIN, errands.describe(train.id))
+  end
+end
+
+-- Ends an errand. The game switches a train without stops to manual mode, so that is undone.
+function errands.drop(id)
+  local errand = storage.errands[id]
+  if not errand then return end
+  storage.errands[id] = nil
+  clear_alert(errand)
+  trains.changed(id)
+  if not errand.train.valid then return end
+  local manual = errand.train.manual_mode
+  remove_stops(errand.train, errand)
+  if not manual then trains.keep_automatic(errand.train) end
+end
+
+-- The train starts again in its next turn, without a wait.
+local function start_again(id)
+  errands.drop(id)
+  if storage.trains[id] then storage.trains[id].resting = true end
+end
+
+function errands.follow(id)
+  local errand = storage.errands[id]
+  if not errand then return end
+  if not errand.train.valid then storage.errands[id] = nil return end
+  local settings = errand.stop.valid and storage.stops[errand.stop.unit_number]
+  if not settings or settings.kind ~= errand.kind then return errands.drop(id) end
+  local rail = errand.stop.connected_rail
+  if errand.stop.backer_name ~= errand.name or not (errand.rail and errand.rail.valid and errand.rail == rail) then
+    return start_again(id) -- the stop was renamed or has another rail
+  end
+  local schedule = errand.train.get_schedule()
+  local records = schedule.get_records() or {}
+  local now = records[1] and records[schedule.current]
+  if now and part(errand, now) and trains.is_astray(errand.train, errand.stop) then return start_again(id) end
+  for _, record in pairs(records) do
+    if part(errand, record) then
+      -- The game also switches to manual mode, but only when no stops are left.
+      errand.manual = errand.train.manual_mode or nil
+      trains.enter(errand.train, errand.stop)
+      return
+    end
+  end
+  storage.errands[id] = nil
+  clear_alert(errand)
+  trains.changed(id)
+  if not errand.manual then trains.keep_automatic(errand.train) end
+end
+
+-- A stop was renamed.
+function errands.renamed(entity)
+  for id, errand in pairs(storage.errands) do
+    if errand.stop == entity then errands.follow(id) end
+  end
+end
+
+-- A wagon was added to or removed from a train.
+function errands.changed(train, old_ids)
+  for _, id in pairs(old_ids) do
+    local errand = storage.errands[id]
+    if errand then
+      local manual = train.manual_mode
+      clear_alert(errand)
+      remove_stops(train, errand)
+      if not manual then trains.keep_automatic(train) end
+    end
+  end
+end
+
+-- How full the locomotive with the least fuel is, from 0 to 1, or nil if none of them burns anything.
+function errands.fuel(train)
+  local least
+  for _, movers in pairs(train.locomotives) do
+    for _, locomotive in pairs(movers) do
+      local inventory = locomotive.burner and locomotive.burner.inventory
+      if inventory and #inventory > 0 then
+        local filled = 0
+        for i = 1, #inventory do
+          local stack = inventory[i]
+          if stack.valid_for_read then filled = filled + stack.count / stack.prototype.stack_size end
+        end
+        least = math.min(least or 1, filled / #inventory)
+      end
+    end
+  end
+  return least
+end
+local function low_on_fuel(train) return (errands.fuel(train) or 1) < LOW end
+
+-- The stops of this kind that the train may use: the highest priority first, then the nearest.
+local function places_for(record, kind)
+  local list, front, facts = {}, record.train.front_stock, trains.facts(record)
+  local force, surface, at = front.force.index, front.surface.index, front.position
+  local ids, fit = trains.settings(record).networks, {}
+  for _, place in ipairs(storage.places[kind]) do
+    local stop = storage.stops[place.unit]
+    if stop and stop.kind == kind and place.force == force and place.surface == surface and networks.meet(ids, stop.networks) then
+      local size = kind == "depot" and trains.stop_length(stop) or stop.size
+      if fit[size] == nil then fit[size] = trains.fits(facts, stop) end
+      if fit[size] and stop.entity.valid then
+        list[#list + 1] = { stop = stop, distance = math.abs(at.x - place.x) + math.abs(at.y - place.y), unit = place.unit, priority = place.priority }
+      end
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.priority ~= b.priority then return a.priority > b.priority end
+    return a.distance < b.distance or (a.distance == b.distance and a.unit < b.unit)
+  end)
+  return list
+end
+
+-- One train for each stop. "claimed" has the unit numbers of stops that another train is going to.
+local function claimed_by_others(train)
+  local claimed = {}
+  for id, errand in pairs(storage.errands) do
+    if id ~= train.id and errand.stop.valid then claimed[errand.stop.unit_number] = true end
+  end
+  return claimed
+end
+local function taken(entity, train, claimed)
+  if claimed[entity.unit_number] then return true end
+  -- A limit of 0 closes the stop.
+  if entity.trains_limit == 0 or trains.is_closed(entity) then return true end
+  local waiting = standing(entity)
+  if waiting and waiting.id ~= train.id then return true end
+  -- Also trains that Waybill didn't send, such as those with an interrupt for fuel.
+  local there = entity.get_stopped_train()
+  if there and there.id ~= train.id then return true end
+  if entity.trains_count == 0 then return false end
+  for _, other in pairs(entity.get_train_stop_trains()) do
+    if other.id ~= train.id and (other.station == entity or other.path_end_stop == entity) then return true end
+  end
+  return false
+end
+
+-- The places to try now: the best ones that aren't known to have no way, and the one that waited longest. The train
+-- can't stay at "avoid".
+local function to_try(record, kind, avoid)
+  local train, claimed, list, oldest, since = record.train, claimed_by_others(record.train), {}, nil, nil
+  local function is_free(entity)
+    return entity ~= avoid and not taken(entity, train, claimed)
+  end
+  for _, place in ipairs(places_for(record, kind)) do
+    local entity = place.stop.entity
+    local no_way = trains.no_way_since(record, place.unit)
+    if #list < MOST_TRIES - 1 and trains.is_new_way(no_way) then
+      if is_free(entity) then list[#list + 1] = entity end
+    elseif (not oldest or no_way < since) and is_free(entity) then
+      oldest, since = entity, no_way
+      if no_way == 0 then break end
+    end
+  end
+  list[#list + 1] = oldest
+  return list
+end
+
+local function find(record, kind, avoid)
+  for _, entity in ipairs(to_try(record, kind, avoid)) do
+    if trains.remember_way(record, entity.unit_number, trains.can_reach(record.train, { entity })) then return entity end
+  end
+end
+
+local function go(record, kind, avoid)
+  local train, entity = record.train, find(record, kind, avoid)
+  if not entity then return false end
+  errands.drop(train.id)
+  storage.errands[train.id] = { train = train, stop = entity, name = entity.backer_name, rail = entity.connected_rail, kind = kind }
+  -- At a depot it waits for something that never happens to an empty train.
+  local index = (train.get_schedule().get_record_count() or 0) + 1
+  local wait = kind == "fuel" and { type = "fuel_full" } or #goods.contents(train) > 0 and { type = "time", ticks = FOREVER } or { type = "full" }
+  trains.add_stop(train, entity, { wait }, index, index == 1)
+  trains.go(train, entity, index)
+  trains.changed(train.id)
+  return true
+end
+
+-- Another train gets a trip to this stop. If an idle one stands there, it leaves now. False if it has nowhere to go.
+function errands.make_room(entity, id)
+  local idle = errands.occupant(entity)
+  if not idle or idle.id == id then return true end
+  if go(idle, "depot", entity) then
+    idle.stuck_at = nil
+    return true
+  end
+  idle.stuck_at = entity.unit_number
+  return false
+end
+
+-- The id of the train that stands in the way at a stop, and the text that says why, or nil. Either it has nowhere else
+-- to go, or the player parked it there.
+function errands.in_the_way(entity)
+  local idle = errands.occupant(entity)
+  if idle and idle.stuck_at == entity.unit_number then return idle.id, "waybill.in-the-way" end
+  local parked = standing(entity)
+  if parked and parked.train.manual_mode then return parked.id, "waybill.in-the-way-manual" end
+end
+
+-- A train at a depot may still get fuel, or lose its last cargo. One at a fuel stop has all it can get when nothing
+-- changes any more. Its slots may never be full, because of a rest of another fuel.
+local function settle(errand)
+  local train = errand.train
+  if train.station ~= errand.stop then
+    errand.has, errand.settled = nil, nil
+    return
+  end
+  local has = {}
+  for _, car in ipairs(train.carriages) do
+    for _, part in ipairs(goods.in_car(car)) do has[#has + 1] = part.item .. "=" .. part.amount end
+    has[#has + 1] = "|"
+  end
+  has = table.concat(has, " ")
+  if has ~= errand.has then errand.has, errand.changed = has, game.tick end
+  local settled = game.tick - errand.changed >= SETTLED or nil
+  if settled ~= errand.settled then
+    errand.settled = settled
+    trains.changed(train.id)
+  end
+end
+
+-- Looks if a train needs fuel. Without a fuel stop, it can get some at a depot or from the player.
+function errands.check_fuel(record)
+  local thirsty = low_on_fuel(record.train) or nil
+  if thirsty ~= record.thirsty then record.thirsty, record.free = thirsty, nil end
+end
+
+-- Call this when a round begins.
+function errands.start_round()
+  find_places()
+  for id, errand in pairs(storage.errands) do
+    if not errand.train.valid then storage.errands[id] = nil end
+  end
+  for unit in pairs(storage.at) do if not storage.stops[unit] then storage.at[unit] = nil end end
+end
+
+-- A train with cargo that nobody ordered must not keep others from their fuel.
+local function at_fuel_stop(record)
+  local stop = record.at and storage.stops[record.at]
+  return stop ~= nil and stop.kind == "fuel" and stop.entity.valid and trains.is_at(record.train, stop.entity)
+end
+
+-- Looks at one train, and sends it if it has nothing to do. Each train has one turn in a round.
+function errands.look(record)
+  local id = record.id
+  errands.follow(id)
+  local errand = storage.errands[id]
+  record.stuck, record.blocks = nil, nil
+  local at = record.train.station
+  if at then errands.arrive(at, record.train) end
+  if errand then
+    settle(errand)
+    watch(errand)
+    -- Another place may have a way. The same one is found again when the train can go on.
+    if errand.late and (errand.why == "no-path" or errand.why == "closed") and go(record, errand.kind) then return end
+    if errand.kind == "fuel" and errand.settled and not low_on_fuel(record.train) then
+      errands.drop(id)
+      errand = nil
+    end
+  end
+  if errand and errand.kind == "fuel" then return end
+  errands.check_fuel(record)
+  local why = trains.not_free(record)
+  if errand and why == "own-stops" then
+    -- The player gave it a schedule of its own.
+    errands.drop(id)
+    errand = nil
+  end
+  -- The station where it stands without a trip, if another train may want to go there.
+  local here = record.at and storage.stops[record.at] and storage.stops[record.at].entity
+  if here and not (here.valid and storage.stops[record.at].kind == "station" and errands.occupant(here) == record) then here = nil end
+  local wanted = here and expected(here, id)
+  if record.stuck_at and not (here and here.unit_number == record.stuck_at and not find(record, "depot", here)) then record.stuck_at = nil end
+  if why == "low-fuel" or (why == "away" and record.thirsty) then
+    -- If no fuel stop is free, it doesn't stand in the way at a station.
+    if not go(record, "fuel") and not errand and not go(record, "depot", here) then record.stuck = true end
+  elseif why == "cargo" and record.thirsty then
+    go(record, "fuel")
+  elseif (why == "away" or (why == "cargo" and at_fuel_stop(record))) and not errand then
+    if not go(record, "depot", here) then record.stuck = true end
+  elseif why or errand then
+    record.resting = nil
+  elseif record.resting or wanted then
+    -- It had a whole round to get a trip.
+    if not go(record, "depot", here) then record.stuck = true end
+  else
+    record.resting = true
+  end
+  if record.stuck and wanted then record.blocks = here end
+end
+
+-- What a train does, as text for the player, or nil if it has no errand.
+function errands.describe(id)
+  local errand = storage.errands[id]
+  if not errand then return end
+  local name = errand.stop.valid and errand.stop.backer_name or errand.name
+  if errand.train.manual_mode then return { "waybill.errand-manual", id, name } end
+  if trains.is_past(errand.train, errand.stop) then return { "waybill.past-stop", id, name } end
+  if trains.has_no_path(errand.train) then return { "waybill.no-path-to-provider", id, name } end
+  local trouble = trains.trouble_text(errand.why, errand.late, id, name)
+  if trouble then return trouble end
+  if errand.why == "dry" and errand.late then return { "waybill.fuel-alert", id, name } end
+  local there = errand.stop.valid and errand.train.station == errand.stop
+  -- At a depot, it may not be ready for a trip.
+  local why = there and errand.kind == "depot" and storage.trains[id] and trains.not_free(storage.trains[id])
+  if why then return { "waybill.train-" .. why, id } end
+  return { "waybill.errand-" .. errand.kind .. (there and "-there" or ""), id, name }
+end
+
+-- What happens at a depot or a fuel stop, as text for the player.
+function errands.at(entity)
+  for id, errand in pairs(storage.errands) do
+    if errand.stop == entity and errand.train.valid then return errands.describe(id) end
+  end
+  local record = standing(entity)
+  local train = record and record.train or entity.get_stopped_train()
+  if train then return { "waybill.parked", train.id } end
+  return { "waybill.place-free" }
+end
+
+return errands

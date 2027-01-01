@@ -1,0 +1,44 @@
+---------------------------------------------------------------------------------------------------
+Version: 0.1.0
+Date: 2026-12-31
+  Features:
+    - A Waybill tab for every train stop. A stop can be a station, a depot or a fuel stop. A station is
+      built for one train configuration. Shorter trains that line up with it can come, too.
+    - Networks keep things apart, if you want that. At first everything is on all networks. You can limit
+      a stop, a line or a train to some of them.
+    - Wires tell a stop what is in its chests. Each line can choose the wire. If a wire that worked is
+      unplugged or broken, the lines that read it get no new trains, and you get an alert.
+    - Number boxes accept math, like 512 * s. Here s is the stack size of the item.
+    - A panel next to the train window sets the networks of a train. The trains of a train group share
+      them.
+    - A train brings items from a station that provides them to one that requests them. Full trains are
+      sent, or smaller loads when less than a quarter is left. Several items can share a train, and small
+      amounts can come along with a bigger load. An item with a smallest load of its own always has to meet
+      it.
+    - A wire can say what a stop requests, and what it provides. A request by wire sends a train at once,
+      for any amount, unless you set a smallest load. Only fluids always fill all fluid wagons.
+    - Wire points show what to load. Each place of a stop has a connector for red and green wires in the
+      middle of the track. It sends what kind of car stands there. While a train loads, it also sends what
+      that wagon still needs. While a train unloads, and at depots and fuel stops, it sends what is in it.
+    - Trains bring fluids, and items of any quality.
+    - Each item keeps its own slots in a wagon while a train loads.
+    - The priority and the train limit of a train stop count. A train always goes to the exact stop of its
+      trip, also if other stops have the same name. A stop that a circuit turns off gets no new trains.
+    - Trains with nothing to do wait at a depot. A depot takes any train up to a length. You can refuel or
+      empty trains there. They get no trip until that is done.
+    - Trains that are low on fuel go to a fuel stop after their trip, and get no new trips until they have
+      refueled. Without a fuel stop, refuel them at a depot or by hand. At a fuel stop,
+      only the locomotives need a matching place.
+    - An alert when a train can't load, unload, refuel or find a way for 30 seconds, when it waits that
+      long at a stop that is turned off, when it doesn't move for 2 minutes on its way, and when a train on
+      a trip is destroyed.
+    - A button to end a trip. If the train has cargo, it goes to another station that has room, or waits at a
+      depot.
+    - Panels for locomotives and cargo wagons show the trip, what is on board, and what to load and unload.
+    - An overview shows everything that needs a look, all trips and the networks. Open it with its button in
+      the shortcut bar.
+    - Each line says which train comes, or why none does.
+    - Blueprints, and copy and paste, keep the settings of a stop. Blueprints also keep the wires on its wire
+      points.
+      A destroyed stop gets its settings back when it's built again, and a removed one when you use undo.
+    - Networks can be renamed and deleted.

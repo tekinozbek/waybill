@@ -1,0 +1,1 @@
+-- The windows have new parts. The game closes the old ones because of this file.
