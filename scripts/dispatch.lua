@@ -3,8 +3,8 @@
 --   storage.providers        providers[item] = list of { stop = unit number, line = line id }, new in each round
 --   storage.wire_providers   the same list for the lines that provide by wire
 --   line.items               what a line that provides by wire has, as { [item] = amount }
---   stop.short               the items that it provides, but has too little of for a station that waits for them in this round.
---                            Buffers, which choose last, leave these alone
+--   stop.short               how much other stations wait for in this round, as { [item] = amount }. If it has too little for them,
+--                            that is all it gets. Buffers, which choose last, leave this alone
 --   stop.patience            since when a load of this stop waits for a train that is nearly free and would be there earlier
 --   stop.waiting             since when a request of this stop has waited for a train
 --   stop.since               the same for each item that it wants, as { [item] = tick }. A train that is sent for it starts
@@ -228,7 +228,8 @@ local function find_providers_for(stop, needs)
     local amount, mistake = 0, false
     local shared = wires.same_stock(from, line, stop, need.line, need.item)
     local kept = stop.buffer and from.short and from.short[need.item]
-    if not trouble[line] and not shared and not provider.closed and not kept then amount, mistake = to_give(from, line, need.item) end
+    if not trouble[line] and not shared and not provider.closed then amount, mistake = to_give(from, line, need.item) end
+    if kept then amount = math.max(0, amount - kept) end
     table.insert(provider.gives[need], { line = line, networks = theirs, trouble = trouble[line] or mistake, shared = shared, kept = kept, amount = amount })
   end
   for _, need in ipairs(needs) do
@@ -290,11 +291,12 @@ local function why_not(stop, need, provider, given, free, any_train)
     return why
   end
   if given.shared then return reason(1, "waiting", "waybill.same-stock", name) end
-  if given.kept then
+  local function kept()
     local why = reason(5, "waiting", "waybill.kept-for-others", name)
     why.normal = true
     return why
   end
+  if given.kept and given.amount == 0 then return kept() end
   if provider.held then return reason(1, "waiting", "waybill.stop-held", provider.held, name) end
   local mine, theirs = networks.of(stop, need.line), given.networks
   local serves, fits, other = false, false, nil
@@ -334,6 +336,7 @@ local function why_not(stop, need, provider, given, free, any_train)
     return reason(4, "fine", "waybill.room-full", number(need.space), number(least), number(math.ceil(need.line.room * NEARLY_OUT)))
   end
   local gives = need.wire and given.amount or full_stacks(given.amount, item)
+  if gives < least and given.kept then return kept() end
   if gives < least then return reason(5, "waiting", "waybill.provider-low", name, number(gives), number(least)) end
   if why == "free" then return end
   if why[1] == "busy" then return wait_for_turn("waybill.trains-busy") end
@@ -616,6 +619,23 @@ local function because(need, why)
   if why and (not need.why or why.step > need.why.step) then need.why = why end
 end
 
+-- Another train may come for what this need waits for, so buffers leave as much as it wants. The provider of the train that
+-- is nearly free comes first.
+local function keep_for(need, providers)
+  local rest = need.space
+  local function keep(provider)
+    local most = 0
+    for _, given in ipairs(provider.gives[need] or {}) do most = math.max(most, given.amount) end
+    most = math.min(most, rest)
+    if most == 0 then return end
+    local from = provider.stop
+    from.short = from.short or {}
+    from.short[need.item], rest = (from.short[need.item] or 0) + most, rest - most
+  end
+  if need.why.from then keep(need.why.from) end
+  for _, provider in ipairs(providers) do if provider ~= need.why.from then keep(provider) end end
+end
+
 -- Sends a train to this stop if it can, and says if it did. If not, each need knows why.
 local function send(stop, needs)
   local entity = stop.entity
@@ -725,7 +745,7 @@ local function send(stop, needs)
     -- Nobody else has enough of it, so it has to collect there.
     for _, from in ipairs(not stop.buffer and need.why and need.why.step == 5 and need.low or {}) do
       from.short = from.short or {}
-      from.short[need.item] = true
+      from.short[need.item] = math.huge
     end
   end
 
@@ -739,7 +759,7 @@ local function send(stop, needs)
       if near then
         for _, part in ipairs(choice.load.parts) do
           local why = reason(7, "waiting", "waybill.train-near", near)
-          why.normal = true
+          why.normal, why.from = true, choice.from
           because(part.need, why)
         end
         break
@@ -768,7 +788,11 @@ local function send(stop, needs)
       if not reached then no_way(choice.record, from, choice.load) end
     end
   end
-  for _, need in ipairs(needs) do need.why = need.why or nobody_provides(stop, need) end
+  for _, need in ipairs(needs) do
+    need.why = need.why or nobody_provides(stop, need)
+    -- It only waits for a train.
+    if not stop.buffer and need.why.normal and need.why.step >= 6 then keep_for(need, providers) end
+  end
   return false
 end
 

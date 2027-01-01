@@ -619,6 +619,24 @@ return function(test, part)
     end
   end
 
+  -- A buffer is nearly out, while another station waits for a train that is nearly free.
+  cases[#cases + 1] = function()
+    local buffer
+    local waited, kept = false, false
+    return nearly_free(-77, 2400, 150, function(line, since)
+      if since == 0 then
+        buffer = stop_at("Buffer -77", "station", 5, -79, WEST, hook("stop", line.to).networks, "LCL")
+        chest_at(buffer, 0, -1.5)
+        hook("set", buffer, { buffer = true, lines = { { id = 1, way = "request", item = "iron-plate", hold = 0, room = 8000 } } })
+      end
+      waited, kept = waited or say(line.to) == "waiting waybill.train-near", kept or say(buffer) == "waiting waybill.kept-for-others"
+      if since == 800 then
+        same("a buffer leaves what a station waits for", { waited, kept, trip(line.far) }, { true, true, nil })
+        same("so that station gets it", trip(line.near) and trip(line.near).to == line.to, true)
+      end
+    end)
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then
