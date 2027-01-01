@@ -279,7 +279,7 @@ run_waits() {
 run_speed() {
   prepare speed
   factorio speed --create "$(win "$work/speed/map.zip")" &&
-    factorio speed --benchmark "$(win "$work/speed/map.zip")" --benchmark-ticks 1600
+    factorio speed --benchmark "$(win "$work/speed/map.zip")" --benchmark-ticks 2800
 }
 
 all=${RUNS:-save trips depots panel changes rules choices points goods alerts copies edges mishaps twists waiting parked exact stalled strays rescue fleet stores fair waits}
@@ -315,7 +315,7 @@ times() { # name of the run, parts
         exit !ok }' || failed=1
   done
 }
-if [[ " $all " == *" speed "* ]]; then times speed manual idle busy overview; fi
+if [[ " $all " == *" speed "* ]]; then times speed manual idle busy overview unload; fi
 if [[ " $all " == *" panel "* ]]; then times panel window undo; fi
 if [ $failed = 0 ] && [ -z "${KEEP:-}" ]; then rm -rf "$work"; else echo "The files of this test are in $work"; fi
 exit $failed

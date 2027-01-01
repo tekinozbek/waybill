@@ -146,6 +146,6 @@ nearly free (all four in `tests/waybill-test/fleet.lua`). One checks blueprints,
 built again (`tests/waybill-test/copies.lua`). One checks a player's own interrupts and trains, turns between stops, and unusual numbers
 on wires (`tests/waybill-test/edges.lua`). One uses the panels as a player would, on `tests/player.zip`, an empty
 map that has one. It also measures the overview with 300 rows. After the other tests, the speed test
-(`tests/waybill-test/speed.lua`) runs with 500 stops and 300 trains. It checks manual trains, idle trains, trains on trips and
-the open overview separately. Each part needs more than 20 samples and an average below 10 ms per tick to pass. `RUNS="panel changes"` in front of the
+(`tests/waybill-test/speed.lua`) runs with 500 stops and 300 trains. It checks manual trains, idle trains, trains on trips,
+the open overview, and loads that could wait for any of 88 trains that unload, separately. Each part needs more than 20 samples and an average below 10 ms per tick to pass. `RUNS="panel changes"` in front of the
 command makes only these runs.

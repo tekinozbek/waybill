@@ -1,4 +1,5 @@
--- The speed run: 500 stops and 300 trains. run.sh reads the times from the log, because a script can't.
+-- The speed run: 500 stops and 300 trains. Then also 4 long tracks where 88 trains unload, and a load on each track could
+-- wait for any of them. run.sh reads the times from the log, because a script can't.
 local ITEMS = { "iron-plate", "copper-plate", "steel-plate", "coal", "stone", "iron-ore", "copper-ore", "plastic-bar", "sulfur", "stone-brick" }
 local RED = defines.wire_connector_id.circuit_red
 local NORTH = defines.direction.north
@@ -60,6 +61,63 @@ return function(test)
     same("all stops have a rail", storage.stops[STOPS].connected_rail ~= nil, true)
   end
 
+  -- Long tracks from east to west. On each, a stop wants iron, an idle train is at the other end, and 22 trains unload.
+  local LINES, UNLOADING = 4, 22
+  local lines = { trains = {} }
+  local function build_lines()
+    local s, WEST, EAST = game.surfaces["speed"], defines.direction.west, defines.direction.east
+    local function put(name, x, y, way) return assert(s.create_entity({ name = name, position = { x, y }, direction = way, force = "player" }), "no " .. name) end
+    local function stop_at(x, y, line)
+      local stop, chest = put("train-stop", x, y - 2, WEST), put("steel-chest", x, y - 3)
+      chest.get_wire_connector(RED, true).connect_to(stop.get_wire_connector(RED, true))
+      hook("call", "stops", "set_kind", stop, "station")
+      line.id, line.room, line.hold = 1, line.room or 0, 0
+      hook("set", stop, { size = "LCL", networks = lines.ids, lines = { line } })
+      return stop, chest
+    end
+    local function train_at(x, y, ids)
+      local front = put("locomotive", x, y, WEST)
+      put("cargo-wagon", x + 7, y, WEST)
+      for _, one in pairs({ front, (put("locomotive", x + 14, y, EAST)) }) do one.insert({ name = "rocket-fuel", count = 30 }) end
+      hook("join", front.train, ids)
+      return front.train
+    end
+    local function network(name) return hook("call", "networks", "make", game.forces.player, name).id end
+    local all = network("Lines")
+    for i = 0, LINES - 1 do
+      -- The idle train is only for its own track. The others are for all tracks, but can't get to them.
+      local y, own = 165 + i * 10, network("Line " .. i)
+      lines.ids = { [all] = true, [own] = true }
+      for x = -389, 387, 2 do put("straight-rail", x, y, WEST) end
+      local _, full = stop_at(-320, y, { way = "provide", item = "iron-plate" })
+      full.insert({ name = "iron-plate", count = 4800 })
+      local _, some = stop_at(-360, y, { way = "request", item = "iron-plate", room = 8000 })
+      some.insert({ name = "iron-plate", count = 2400 }) -- so it isn't urgent
+      for n = 0, UNLOADING - 1 do
+        local x = -290 + n * 28
+        local stop, train = stop_at(x, y, { way = "request", item = "coal", room = 2000 }), train_at(x + 6, y, { [all] = true })
+        train.insert({ name = "coal", count = 2000 })
+        train.manual_mode = false
+        hook("call", "trips", "deliver", train, stop, { { item = "coal", amount = 2000, from_wires = {}, to_wires = {} } })
+        lines.trains[#lines.trains + 1] = train
+      end
+      train_at(360, y, { [own] = true }).manual_mode = false
+    end
+  end
+  -- They always look as if they needed 3 more seconds.
+  local function unload_slowly()
+    local count = 0
+    for _, train in pairs(lines.trains) do
+      local trip = hook("trip", train)
+      if trip and trip.stage == "unloading" and trip.unloads then
+        count = count + 1
+        local more = train.get_item_count("coal") - math.ceil(2000 * 180 / (game.tick - trip.unloads.since + 180))
+        if more > 0 then train.remove_item({ name = "coal", count = more }) end
+      end
+    end
+    return count
+  end
+
   -- The mod's own work in one tick. The game also does its own look at the same time, which isn't counted.
   local function measure(name)
     local profiler = helpers.create_profiler()
@@ -100,7 +158,21 @@ return function(test)
     end
     if tick == 5 * ROUND + 1 then
       same("all trains are on a trip", hook("trips"), TRAINS)
-      test.finish("speed")
+      build_lines()
+    end
+    if tick > 5 * ROUND + 1 then
+      local count = unload_slowly()
+      if tick > 7 * ROUND and tick <= 9 * ROUND then measure("unload") end
+      if tick == 8 * ROUND then
+        same("all trains on the long tracks unload", count, LINES * UNLOADING)
+        local near = 0
+        for _, stop in pairs(game.train_manager.get_train_stops({ surface = "speed" })) do
+          local line = hook("stop", stop) and hook("stop", stop).lines[1]
+          if line and line.status and line.status.text[1] == "waybill.train-near" then near = near + 1 end
+        end
+        same("loads wait for them", near > 0, true)
+      end
+      if tick == 9 * ROUND + 1 then test.finish("speed") end
     end
   end
 end
