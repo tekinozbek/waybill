@@ -134,7 +134,7 @@ return function(test)
     -- A buffer with one stop: its inserters load and unload trains at the same place. The wire points say which of them work.
     local b = T.track(14)
     b.top_chest.insert({ name = "iron-plate", count = 600 })
-    hook("set", b.bottom, { buffer = true })
+    hook("call", "stops", "set_kind", b.bottom, "buffer")
     T.lines(b, "top", { { way = "provide", item = "iron-plate" } })
     T.lines(b, "bottom", { { way = "request", item = "iron-plate", room = 600 }, { way = "provide", item = "iron-plate" } })
     b.halfway = T.halfway(b, "station", -5)

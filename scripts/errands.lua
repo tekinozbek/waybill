@@ -25,6 +25,7 @@
 --   stuck_at  the unit number of the stop where it had to make room, but found no other place
 --   blocks    the station where another train comes, while this one is stuck there
 -- A train at a depot, or on its way there, still gets trips.
+local kinds = require("scripts.kinds")
 local networks = require("scripts.networks")
 local trains = require("scripts.trains")
 local alerts = require("scripts.alerts")
@@ -82,7 +83,7 @@ local function find_busiest()
   local all, list, count = {}, {}, {}
   for unit, stop in pairs(storage.stops) do
     local entity = stop.entity
-    if stop.used and stop.kind == "station" and entity.valid and entity.connected_rail then
+    if stop.used and kinds.has_lines(stop) and entity.valid and entity.connected_rail then
       local used, at = used_now(stop), entity.position
       if used >= RARE then all[#all + 1] = { unit = unit, force = entity.force.index, surface = entity.surface.index, x = at.x, y = at.y, used = used } end
     end
@@ -107,7 +108,7 @@ local function needed_at(record)
   for _, one in ipairs(storage.busiest) do
     local stop = storage.stops[one.unit]
     local share = one.used / (1 + (waiting[one.unit] or 0))
-    if share > most and stop and stop.kind == "station" and one.force == front.force.index and one.surface == front.surface.index and trains.fits(facts, stop) then
+    if share > most and stop and kinds.has_lines(stop) and one.force == front.force.index and one.surface == front.surface.index and trains.fits(facts, stop) then
       for _, line in ipairs(stop.lines) do
         if line.way == "provide" and networks.meet(ids, networks.of(stop, line)) then
           best, most = one, share
@@ -583,7 +584,7 @@ local function look(record)
   if why and not errand then storage.kept_depots[id] = nil end
   -- The station where it stands without a trip, if another train may want to go there.
   local here = record.at and storage.stops[record.at] and storage.stops[record.at].entity
-  if here and not (here.valid and storage.stops[record.at].kind == "station" and errands.occupant(here) == record) then here = nil end
+  if here and not (here.valid and kinds.has_lines(storage.stops[record.at]) and errands.occupant(here) == record) then here = nil end
   local wanted = here and expected(here, id)
   if record.stuck_at and not (here and here.unit_number == record.stuck_at and not find(record, "depot", here)) then record.stuck_at = nil end
   if why == "low-fuel" or (why == "away" and record.thirsty) then

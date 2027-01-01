@@ -3,6 +3,7 @@
 -- Without both, it waits at a depot and gets no trips.
 --   record.away = { avoid = unit number of the stop it comes from, till = the tick when it may go there again,
 --     alerted = the locomotive with the alert }
+local kinds = require("scripts.kinds")
 local networks = require("scripts.networks")
 local trains = require("scripts.trains")
 local trips = require("scripts.trips")
@@ -35,12 +36,12 @@ local function places_for(record, load)
   local ids, at = trains.settings(record).networks, front.position
   for unit, stop in pairs(storage.stops) do
     local entity = stop.entity
-    if stop.kind == "station" and entity.valid and entity.force == front.force and entity.surface == front.surface
+    if kinds.has_lines(stop) and entity.valid and entity.force == front.force and entity.surface == front.surface
       and not (unit == record.away.avoid and game.tick < record.away.till)
       and trains.is_new_way(trains.no_way_since(record, unit)) and entity.connected_rail and not trains.is_closed(entity) and trains.fits(facts, stop) then
       if not trips.held(entity) and (errands.in_the_way(entity) or record.id) == record.id and trips.free_places(entity) > 0 and dispatch.takes(stop, load, ids) then
         list[#list + 1] = {
-          entity = entity, unit = unit, buffer = stop.buffer or false, priority = entity.train_stop_priority,
+          entity = entity, unit = unit, buffer = stop.kind == "buffer", priority = entity.train_stop_priority,
           distance = math.abs(at.x - entity.position.x) + math.abs(at.y - entity.position.y),
         }
       end

@@ -441,25 +441,29 @@ return function(test, part)
     T.lines(track, "bottom", { line_of("request", 1000), line_of("provide") })
     return function(tick)
       if tick == 200 then
-        same("without the setting, both ways are a mistake", { hook("stop", track.top).lines[1].status, hook("stop", track.bottom).lines[1].status, trip(track.train) }, {})
-        hook("set", track.top, { buffer = true })
-        hook("set", track.bottom, { buffer = true })
+        same("at a station, both ways are a mistake", { hook("stop", track.top).lines[1].status, hook("stop", track.bottom).lines[1].status, trip(track.train) }, {})
+        hook("call", "stops", "set_kind", track.top, "buffer")
+        hook("call", "stops", "set_kind", track.bottom, "buffer")
       end
       if tick == 500 then
         same("buffers don't supply each other", { say(track.bottom), say(track.top, 2), trip(track.train) }, { "waiting waybill.only-buffers", "fine waybill.enough" })
-        same("a blueprint keeps the setting", hook("call", "copies", "pack", track.bottom).buffer, true)
+        same("a blueprint keeps the mode", hook("call", "copies", "pack", track.bottom).kind, "buffer")
+        hook("call", "stops", "set_kind", track.top, "depot")
+        hook("call", "copies", "unpack", track.top, { kind = "station", buffer = true, size = "LCCL", networks = {}, lines = {} })
+        same("also one from a test package, where it was a checkbox", hook("stop", track.top).kind, "buffer")
+        T.lines(track, "top", { line_of("provide"), line_of("request", 2000) })
         T.lines(track, "bottom", { line_of("request", 1000) })
         hook("call", "stops", "set_kind", track.bottom, "station")
         hook("call", "copies", "unpack", track.bottom, { kind = "station", size = "LCCL", networks = {}, lines = { { way = "request", item = "iron-plate", typed = { room = "1000" }, stock = { red = true }, networks = { "Track " .. (track.x - 1) / 20 } } } })
       end
-      if tick == 900 then same("but they do to a station", { hook("stop", track.bottom).buffer, trip(track.train) and trip(track.train).from == track.top }, { nil, true }) end
+      if tick == 900 then same("but they do to a station", { hook("stop", track.bottom).kind, trip(track.train) and trip(track.train).from == track.top }, { "station", true }) end
     end
   end
   -- All stock of a buffer counts, also what it requests itself.
   cases[#cases + 1] = function()
     local track = next_track()
     track.top_chest.insert({ name = "iron-plate", count = 500 })
-    hook("set", track.top, { buffer = true })
+    hook("call", "stops", "set_kind", track.top, "buffer")
     T.lines(track, "top", { { way = "provide", whole = true }, line_of("request", 2000) })
     return function(tick)
       if tick == 300 then same("a buffer provides what it requests, also by wire", hook("stop", track.top).lines[1].items, { ["iron-plate"] = 500 }) end
@@ -469,10 +473,10 @@ return function(test, part)
   for _, enough in pairs({ true, false }) do
     cases[#cases + 1] = function()
       local track = next_track()
-      local buffer = stop_at("Buffer " .. track.x, "station", track.x - 2, 21, SOUTH, { [track.network] = true })
+      local buffer = stop_at("Buffer " .. track.x, "buffer", track.x - 2, 21, SOUTH, { [track.network] = true })
       chest_at(buffer, -1.5, 0).insert({ name = "iron-plate", count = 2400 })
       buffer.train_stop_priority = 90
-      hook("set", buffer, { buffer = true, lines = { { id = 1, way = "request", item = "iron-plate", room = 8000, hold = 0, smallest = 1000 } } })
+      hook("set", buffer, { lines = { { id = 1, way = "request", item = "iron-plate", room = 8000, hold = 0, smallest = 1000 } } })
       track.top_chest.insert({ name = "iron-plate", count = enough and 4800 or 2000 })
       track.bottom_chest.insert({ name = "iron-plate", count = 2400 })
       T.lines(track, "top", { line_of("provide") })
@@ -495,7 +499,7 @@ return function(test, part)
   cases[#cases + 1] = function()
     local track = next_track()
     track.top_chest.insert({ name = "iron-plate", count = 2000 })
-    hook("set", track.bottom, { buffer = true })
+    hook("call", "stops", "set_kind", track.bottom, "buffer")
     T.lines(track, "top", { line_of("provide") })
     T.lines(track, "bottom", { line_of("request", 8000, { smallest = 1000 }) })
     local train = train_of(SHORT, track.x, 0, NORTH, { [track.network] = true })
@@ -625,9 +629,9 @@ return function(test, part)
     local waited, kept = false, false
     return nearly_free(-77, 2400, 150, function(line, since)
       if since == 0 then
-        buffer = stop_at("Buffer -77", "station", 5, -79, WEST, hook("stop", line.to).networks, "LCL")
+        buffer = stop_at("Buffer -77", "buffer", 5, -79, WEST, hook("stop", line.to).networks, "LCL")
         chest_at(buffer, 0, -1.5)
-        hook("set", buffer, { buffer = true, lines = { { id = 1, way = "request", item = "iron-plate", hold = 0, room = 8000 } } })
+        hook("set", buffer, { lines = { { id = 1, way = "request", item = "iron-plate", hold = 0, room = 8000 } } })
       end
       waited, kept = waited or say(line.to) == "waiting waybill.train-near", kept or say(buffer) == "waiting waybill.kept-for-others"
       if since == 800 then

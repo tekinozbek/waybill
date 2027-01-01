@@ -3,6 +3,7 @@
 --   storage.removed = list of { player, unit, x, y, surface, data }, stops that a player removed in this tick or the one before.
 --     The game's own undo gets their settings.
 --   storage.dead_stops[unit number] = the settings of a stop that was just destroyed
+local kinds = require("scripts.kinds")
 local networks = require("scripts.networks")
 local stops = require("scripts.stops")
 local trains = require("scripts.trains")
@@ -53,7 +54,7 @@ function copies.pack(entity)
     lines[i] = new
   end
   return {
-    kind = stop.kind, buffer = stop.buffer, unused = unused or nil, size = stop.size, length = stop.length, networks = names_of(entity.force, stop.networks), lines = lines,
+    kind = stop.kind, unused = unused or nil, size = stop.size, length = stop.length, networks = names_of(entity.force, stop.networks), lines = lines,
     wired = points.wired(stop),
   }
 end
@@ -74,14 +75,14 @@ end
 function copies.unpack(entity, data, alone)
   if entity.type ~= "train-stop" or type(data) ~= "table" then return false end
   local known = false
-  for _, kind in ipairs(stops.KINDS) do known = known or kind == data.kind end
+  for _, kind in ipairs(kinds.ALL) do known = known or kind == data.kind end
   if not known then return false end
-  stops.set_kind(entity, data.kind)
+  -- In test packages, a buffer was a station with a checkbox.
+  stops.set_kind(entity, data.kind == "station" and data.buffer == true and "buffer" or data.kind)
   local stop, force = stops.get(entity), entity.force
   if type(data.size) == "string" and data.size:find("^[LCF]+$") and #data.size <= stops.MAX_SIZE then stop.size = data.size end
   local length = tonumber(data.length)
   stop.length = length and length % 1 == 0 and length >= 1 and length <= stops.MAX_SIZE and length or #stop.size
-  stop.buffer = data.buffer == true or nil
   local before = {}
   for i, line in ipairs(stop.lines) do before[i] = line end
   stop.networks, stop.lines, stop.next_line = ids_of(force, data.networks), {}, 1

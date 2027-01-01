@@ -47,8 +47,8 @@ the two counts. A negative number never means a request.
 ### Buffers
 
 A station can't request and provide the same item on the same network, because trains
-could carry it in circles. Turn on **Buffer** for a stop that should store items for other
-stations, such as a central warehouse.
+could carry it in circles. Set **Mode** to **Buffer** for a stop that should store items for
+other stations, such as a central warehouse. It has the same lines and settings as a station.
 
 - A buffer gets its trains after all other stations, whatever its priority is. It also
   leaves the items alone that another station is still waiting for.
@@ -63,7 +63,7 @@ and connect all inserters to the wire points:
 Without that, the inserters that unload would take the items back while a train loads.
 
 For more traffic, build two stops and connect both to the same chests. One requests the items,
-the other provides them. Turn on **Buffer** at both.
+the other provides them. Set **Mode** to **Buffer** at both.
 
 ## How much does a train bring?
 

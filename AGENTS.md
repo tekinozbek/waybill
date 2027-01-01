@@ -62,7 +62,7 @@ These were decided with the owner. Don't change them without asking.
 - Requests from a wire go at once, for any amount. Amounts that the player types bring full trains.
   A stop gets one small load for its wire at a time.
 - A station that requests and provides the same item on the same network is a mistake, unless it is a buffer. That is a
-  setting of the stop, not a mode. Buffers choose their trains last, leave what another station waits for, and never supply
+  mode of its own, with the lines and settings of a station. Buffers choose their trains last, leave what another station waits for, and never supply
   each other.
 - The mod follows the priority and the train limit in the game's own train stop window.
 - Everything is on all networks until the player limits it. No network means all, never none.
@@ -99,6 +99,7 @@ These were decided with the owner. Don't change them without asking.
 - `scripts/errands.lua`: sends trains to fuel stops, cleanup stops and depots.
 - `scripts/goods.lua`: what trains carry: items, items of better quality and fluids.
 - `scripts/amounts.lua`: works out the math in the number boxes.
+- `scripts/kinds.lua`: the modes of a stop.
 - `scripts/history.lua`: remembers the last 1,000 events, for bug reports.
 - `scripts/debug_file.lua`: the command `/waybill-debug`, which writes all that Waybill knows to a file.
 - `settings.lua`: the map setting for the longest wait.

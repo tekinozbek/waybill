@@ -1,5 +1,6 @@
 -- The overview: everything that needs a look, all trips, and the networks of the team. The button in the shortcut bar
 -- opens it. storage.panels[player index] = { overview = true, most = { [part] = how many rows it shows } }
+local kinds = require("scripts.kinds")
 local networks = require("scripts.networks")
 local check = require("scripts.check")
 local parts = require("scripts.parts")
@@ -59,7 +60,7 @@ function overview.problems(force, most)
     end
   end
   for unit, stop in pairs(storage.stops) do
-    if stop.kind == "station" and stop.entity.valid and stop.entity.force == force then
+    if kinds.has_lines(stop) and stop.entity.valid and stop.entity.force == force then
       local text = trouble_of(stop)
       if text then rows[#rows + 1] = stop_row(unit, { "waybill.alert", stop.entity.backer_name, text }) end
     end
@@ -85,7 +86,7 @@ function overview.networks(force)
     for id, one in pairs(about) do if not next(ids) or ids[id] then one[field] = one[field] + 1 end end
   end
   for _, stop in pairs(storage.stops) do
-    if stop.kind == "station" and stop.entity.valid and stop.entity.force == force then
+    if kinds.has_lines(stop) and stop.entity.valid and stop.entity.force == force then
       local ids, all = {}, #stop.lines == 0 and not next(stop.networks)
       for _, line in ipairs(stop.lines) do
         local mine = networks.of(stop, line)

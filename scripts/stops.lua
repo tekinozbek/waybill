@@ -1,12 +1,11 @@
 -- The Waybill settings of train stops. A stop that Waybill doesn't use has no entry in storage.stops. If it had
 -- settings before, they wait in storage.unused.
---   kind:  "station", "depot", "fuel" or "cleanup"
+--   kind:  "station", "buffer", "depot", "fuel" or "cleanup", see kinds.lua. A buffer is a station that stores items for
+--     others. It may request and provide the same item, it chooses its trains last, and no other buffer sends anything to it.
 --   size:  the train it is built for, counted from the stop: L locomotive, C cargo wagon, F fluid wagon
 --   length: how many cars the longest train for a depot can have
 --   networks: the ids of its networks, see networks.lua
---   buffer: true if this station stores items for others. It may request and provide the same item, it chooses its trains
---     last, and no other buffer sends anything to it.
---   lines: what a station requests and provides, in order. Each line has:
+--   lines: what a station or buffer requests and provides, in order. Each line has:
 --     id        a number that never changes
 --     way       "request" or "provide"
 --     whole     true for all stock (provide), or for what a wire asks for (request)
@@ -27,7 +26,6 @@ local history = require("scripts.history")
 
 local stops = {}
 
-stops.KINDS = { "station", "depot", "fuel", "cleanup" }
 stops.MAX_SIZE = 30
 local NEXT_PLACE = { L = "C", C = "F", F = "L" }
 

@@ -12,6 +12,7 @@
 -- A need is one item that a stop still wants:
 --   { line, item, space = how much is still to come, since, wire = true if a wire asks for it, nearly_out, smallest,
 --     why = the reason why no train comes }
+local kinds = require("scripts.kinds")
 local networks = require("scripts.networks")
 local check = require("scripts.check")
 local wires = require("scripts.wires")
@@ -48,7 +49,7 @@ function dispatch.find_providers()
     for where, tick in pairs(stop.no_way or {}) do
       if trains.is_new_way(tick) then stop.no_way[where] = nil end
     end
-    if stop.kind == "station" and stop.entity.valid then
+    if kinds.has_lines(stop) and stop.entity.valid then
       for _, line in ipairs(stop.lines) do
         local entry = { stop = unit_number, line = line.id }
         if line.way == "provide" and line.whole then
@@ -81,7 +82,7 @@ end
 local function left_out(stop, line)
   local items, mine = {}, networks.of(stop, line)
   for _, other in ipairs(stop.lines) do
-    if other ~= line and not (stop.buffer and other.way ~= line.way) and (networks.meet(mine, networks.of(stop, other)) or (line.way == "request" and other.way == "request")) then
+    if other ~= line and not (stop.kind == "buffer" and other.way ~= line.way) and (networks.meet(mine, networks.of(stop, other)) or (line.way == "request" and other.way == "request")) then
       if other.item and not other.whole then
         items[other.item] = items[other.item] == "provide" and "provide" or other.way
       elseif line.way == "provide" and other.whole and other.way == "request" then
@@ -204,14 +205,14 @@ local function find_providers_for(stop, needs)
   local force, surface = stop.entity.force, stop.entity.surface
   local function add(need, entry)
     local from = storage.stops[entry.stop]
-    if not from or from == stop or from.kind ~= "station" or not from.entity.valid then return end
+    if not from or from == stop or not kinds.has_lines(from) or not from.entity.valid then return end
     if from.entity.force ~= force or from.entity.surface ~= surface then return end
     local line = line_of(from, entry.line)
     if not line or line.way ~= "provide" then return end
     if line.whole and not (line.items and line.items[need.item]) or not line.whole and line.item ~= need.item then return end
     local theirs = networks.of(from, line)
     if not networks.meet(networks.of(stop, need.line), theirs) then return end
-    if stop.buffer and from.buffer then
+    if stop.kind == "buffer" and from.kind == "buffer" then
       need.buffer = from.entity.backer_name
       return
     end
@@ -227,7 +228,7 @@ local function find_providers_for(stop, needs)
     provider.gives[need] = provider.gives[need] or {}
     local amount, mistake = 0, false
     local shared = wires.same_stock(from, line, stop, need.line, need.item)
-    local kept = stop.buffer and from.short and from.short[need.item]
+    local kept = stop.kind == "buffer" and from.short and from.short[need.item]
     if not trouble[line] and not shared and not provider.closed then amount, mistake = to_give(from, line, need.item) end
     if kept then amount = math.max(0, amount - kept) end
     table.insert(provider.gives[need], { line = line, networks = theirs, trouble = trouble[line] or mistake, shared = shared, kept = kept, amount = amount })
@@ -743,7 +744,7 @@ local function send(stop, needs)
   end
   for _, need in ipairs(needs) do
     -- Nobody else has enough of it, so it has to collect there.
-    for _, from in ipairs(not stop.buffer and need.why and need.why.step == 5 and need.low or {}) do
+    for _, from in ipairs(stop.kind ~= "buffer" and need.why and need.why.step == 5 and need.low or {}) do
       from.short = from.short or {}
       from.short[need.item] = math.huge
     end
@@ -791,7 +792,7 @@ local function send(stop, needs)
   for _, need in ipairs(needs) do
     need.why = need.why or nobody_provides(stop, need)
     -- It only waits for a train.
-    if not stop.buffer and need.why.normal and need.why.step >= 6 then keep_for(need, providers) end
+    if stop.kind ~= "buffer" and need.why.normal and need.why.step >= 6 then keep_for(need, providers) end
   end
   return false
 end
@@ -900,7 +901,7 @@ end
 
 -- Looks at all lines of a stop. Gives true if that took long.
 function dispatch.look(stop)
-  local works = stop.kind == "station"
+  local works = kinds.has_lines(stop)
   local has_rail = works and stop.entity.connected_rail ~= nil
   -- A circuit may turn a stop off on purpose, so that needn't be looked at.
   local shut = works and (not has_rail and { kind = "waiting", text = { "waybill.no-rail" } }

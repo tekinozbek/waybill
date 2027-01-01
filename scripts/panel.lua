@@ -7,6 +7,7 @@
 --     { train = a locomotive, new, draft, manage }     see train_panel.lua
 --     { wagon = a wagon }     see wagon_panel.lua
 --     { overview = true }     see overview.lua
+local kinds = require("scripts.kinds")
 local networks = require("scripts.networks")
 local stops = require("scripts.stops")
 local check = require("scripts.check")
@@ -169,7 +170,7 @@ local function show_messages(player)
   local stop = open and open.stop and open.stop.valid and stops.get(open.stop)
   if not (frame and stop) then return end
   local right = frame.window.body.right
-  if stop.kind ~= "station" then
+  if not kinds.has_lines(stop) then
     right.here.now.caption = errands.at(open.stop)
     return
   end
@@ -239,16 +240,13 @@ end
 local function draw_left(left, stop, open)
   local mode = parts.section(left, "mode", { "waybill.mode" })
   local items, selected = { { "waybill.kind-none" } }, 1
-  for i, kind in ipairs(stops.KINDS) do
+  for i, kind in ipairs(kinds.ALL) do
     items[i + 1] = { "waybill.kind-" .. kind }
     if stop and stop.kind == kind then selected = i + 1 end
   end
   mode.add({ type = "drop-down", name = "choice", items = items, selected_index = selected, tags = tags("kind") }).style.width = LEFT - 24
   parts.text(mode, "about", LEFT - 24, { "waybill.about-" .. (stop and stop.kind or stops.has_unused(open.stop) and "none-kept" or "none") })
   if not stop then return end
-  if stop.kind == "station" then
-    mode.add({ type = "checkbox", name = "buffer", state = stop.buffer == true, caption = { "waybill.buffer" }, tooltip = { "waybill.buffer-tip" }, tags = tags("buffer") })
-  end
 
   local nets, header = parts.section(left, "nets", { "waybill.networks" })
   network_row.add(nets, open.stop.force, stop.networks, "stop", open, tags_of_stop, LEFT - 24, header)
@@ -280,7 +278,7 @@ end
 
 local function draw_right(right, stop, open)
   if not stop then return end
-  if stop.kind ~= "station" then
+  if not kinds.has_lines(stop) then
     local here = parts.section(right, "here", { "waybill.here" })
     parts.text(here, "now", WIDTH)
     if #stop.lines > 0 then parts.text(here, "kept", WIDTH, { "waybill.lines-kept", #stop.lines }) end
@@ -330,7 +328,7 @@ local function draw(player)
   end
   local window = root.window
   local old = window.body and window.body.right.lines
-  if old and stop and stop.kind == "station" then
+  if old and stop and kinds.has_lines(stop) then
     -- The list stays, so that it doesn't jump back to the top.
     window.body.left.clear()
     old.clear()
@@ -375,8 +373,7 @@ end
 -- "quiet" changes only the messages for the player who did it.
 local actions = {}
 
-function actions.kind(entity, _, _, element) stops.set_kind(entity, stops.KINDS[element.selected_index - 1]) end
-function actions.buffer(_, stop, _, element) stop.buffer = element.state or nil end
+function actions.kind(entity, _, _, element) stops.set_kind(entity, kinds.ALL[element.selected_index - 1]) end
 function actions.add(_, stop) stops.add_line(stop) end
 function actions.remove(_, stop, line) stops.remove_line(stop, line.id) end
 function actions.place(_, stop, _, _, _, index, button)

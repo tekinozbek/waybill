@@ -8,6 +8,7 @@
 --                  these is gone, it was unplugged. A wire that never worked gives no alert.
 --   stop.trouble   the first trouble of its lines. One with an alert comes before the others.
 --   stop.alerted   true while that is shown as an alert
+local kinds = require("scripts.kinds")
 local goods = require("scripts.goods")
 local alerts = require("scripts.alerts")
 local history = require("scripts.history")
@@ -224,7 +225,7 @@ function wires.check(stop)
   for _, line in ipairs(stop.lines) do
     local worked
     line.trouble = nil
-    if stop.kind == "station" then line.trouble, worked = find_trouble(stop, line, found) end
+    if kinds.has_lines(stop) then line.trouble, worked = find_trouble(stop, line, found) end
     first = first or line.trouble
     if worked then lost = lost or line.trouble end
   end

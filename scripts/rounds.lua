@@ -35,7 +35,7 @@ local function start(round, tick)
   for unit_number, stop in pairs(storage.stops) do
     if stop.entity.valid then
       round.queue[#round.queue + 1] = unit_number
-      order[unit_number] = { priority = stop.entity.train_stop_priority, waiting = stop.waiting or math.huge, buffer = stop.buffer or false }
+      order[unit_number] = { priority = stop.entity.train_stop_priority, waiting = stop.waiting or math.huge, buffer = stop.kind == "buffer" }
     end
   end
   table.sort(round.queue, function(a, b)

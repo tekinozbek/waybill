@@ -25,7 +25,7 @@ function check.line(stop, line)
       local meet = networks.meet(mine, networks.of(stop, other))
       local names = networks.names(force, mine, networks.of(stop, other))
       if other.way ~= line.way then
-        if meet and not stop.buffer then return { "waybill.both-ways", item, names } end
+        if meet and stop.kind ~= "buffer" then return { "waybill.both-ways", item, names } end
       elseif earlier and line.way == "request" then
         return { "waybill.same-request", item }
       elseif earlier and meet then
