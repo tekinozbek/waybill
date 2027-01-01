@@ -56,7 +56,7 @@ return function(test)
     track.train = T.train(track.x, 45)
     hook("join", track.train, { [track.other] = true })
     track.train.manual_mode = false
-    hook("set", track.middle, { lines = { { id = 1, way = "request", item = "iron-plate", room = 1000, hold = 0 } } })
+    hook("set", track.middle, { lines = { { id = 1, way = "request", item = "iron-plate", room = 1000, smallest = 1000, hold = 0 } } })
   end
 
   -- What the points of a stop have on their wires.

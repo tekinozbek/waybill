@@ -365,8 +365,9 @@ local reasons = {
   end },
   { "room for less than a full train", "fine waybill.room-full", function(e)
     e.bottom_chest.insert({ name = "steel-plate", count = 2000 })
-    T.lines(e, "bottom", { request("steel-plate", 5000) })
+    T.lines(e, "bottom", { request("steel-plate", 9000) })
   end },
+  { "less than a full train", "waiting waybill.less-than-full", function(e) T.lines(e, "bottom", { request("steel-plate", 5000) }) end },
   { "the provider has no rail", "waiting waybill.provider-trouble", function(e)
     T.lines(e, "bottom", { request("steel-plate", 16000, { smallest = 1000 }) })
     e.top.connected_rail.destroy()
@@ -491,7 +492,7 @@ trips_run = function(tick)
 
   -- 2.
   once("b1", trip_b, function()
-    same("a stop that is nearly out gets a small load of full stacks", trip_b.load[1].amount, 1000)
+    same("a small load has full stacks", trip_b.load[1].amount, 1000)
     same("slots that the load doesn't need are blocked", bars(b.train), { 12, 1 })
   end)
   once("b2", seen.b1 and not trip_b, function()

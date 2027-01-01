@@ -88,12 +88,16 @@ return function(test)
     send(t.many.bottom, GREEN, t.many.x - 6, asks)
     T.lines(t.many, "top", { { way = "provide", whole = true } })
     T.lines(t.many, "bottom", { { way = "request", whole = true, wanted = { green = true }, stock = { red = true } } })
-    -- 8. Exactly a quarter left isn't nearly out yet, and one less is.
-    t.quarter = T.track(7)
-    t.quarter.top_chest.insert({ name = "iron-plate", count = 4000 })
-    t.quarter.bottom_chest.insert({ name = "iron-plate", count = 1000 })
-    T.lines(t.quarter, "top", { { way = "provide", item = "iron-plate" } })
-    T.lines(t.quarter, "bottom", { { way = "request", item = "iron-plate", room = 4000 } })
+    -- 8. A full train has 8,000, so it only comes at 1,000 or less.
+    t.full = T.track(7)
+    for dy = 0, 1 do
+      local chest = dy == 0 and t.full.top_chest or game.surfaces["trips"].create_entity({ name = "steel-chest", position = { t.full.top_chest.position.x, t.full.top_chest.position.y + 1 }, force = "player" })
+      chest.insert({ name = "iron-plate", count = 4000 })
+      chest.get_wire_connector(defines.wire_connector_id.circuit_red, true).connect_to(t.full.top.get_wire_connector(defines.wire_connector_id.circuit_red, true))
+    end
+    t.full.bottom_chest.insert({ name = "iron-plate", count = 1001 })
+    T.lines(t.full, "top", { { way = "provide", item = "iron-plate" } })
+    T.lines(t.full, "bottom", { { way = "request", item = "iron-plate", room = 9000 } })
     -- 9. Two lines with their own smallest load: one is big enough, the other isn't.
     t.mixed = T.track(8)
     t.mixed.top_chest.insert({ name = "iron-plate", count = 500 })
@@ -157,14 +161,14 @@ return function(test)
       local stop = hook("stop", t.numbers.top)
       for name, count in pairs(hook("call", "wires", "read", stop, { red = true, green = true })) do got[name] = count end
       same("both wires count together, and nothing below zero is there", got, { ["iron-plate"] = 700, ["copper-plate"] = 100 })
-      same("a quarter left brings full trains only", { trip("quarter"), say(t.quarter.bottom) }, { nil, "fine waybill.room-full" })
-      t.quarter.bottom_chest.remove_item({ name = "iron-plate", count = 1 })
+      same("no train comes before there is room for a full one", { trip("full"), say(t.full.bottom), hook("status", t.full.bottom, 1).text[4] }, { nil, "fine waybill.room-full", "1,000" })
+      t.full.bottom_chest.remove_item({ name = "iron-plate", count = 1 })
       local load = {}
       for _, part in ipairs(trip("mixed") and trip("mixed").load or {}) do load[part.item] = part.amount end
       same("each line keeps its own smallest load", load, { ["iron-plate"] = 500 })
     end
     if tick == 800 then
-      same("one less brings a smaller load", trip("quarter") and trip("quarter").load[1].amount, 3000)
+      same("then it does", trip("full") and trip("full").load[1].amount, 8000)
     end
     once("many", tick > 100 and (function()
       for _, name in ipairs(t.items) do if t.many.bottom_chest.get_item_count(name) < 10 then return false end end

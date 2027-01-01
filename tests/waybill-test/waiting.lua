@@ -57,7 +57,7 @@ return function(test)
     track.train = T.train(track.x, at)
     hook("join", track.train, { [track.other] = true })
     track.train.manual_mode = false
-    hook("set", track.middle, { lines = { { id = 1, way = "request", item = "iron-plate", room = 1000, hold = 0, networks = ids } } })
+    hook("set", track.middle, { lines = { { id = 1, way = "request", item = "iron-plate", room = 1000, smallest = 1000, hold = 0, networks = ids } } })
   end
 
   local function fits()

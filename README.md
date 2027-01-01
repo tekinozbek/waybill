@@ -69,11 +69,15 @@ the other provides them. Set **Mode** to **Buffer** at both.
 ## How much does a train bring?
 
 For amounts you type, trains bring full stacks. Leave **Smallest load** blank
-to wait for a full train. A smaller load can come when less than a quarter
-of what you want is in stock or on the way. It fills at least one wagon, or
-brings everything that's missing. With a blank **Smallest load**, a wire request
-can send a train for even one item. A stop gets one small load like that at a
-time, and what's still missing comes later.
+to get only full trains. A train comes when its load fits at your stop and the provider has it.
+
+For example, you want 256 stacks of iron and your train carries 240. With a blank
+**Smallest load**, the next train comes when 16 stacks are left. With `120 * s`, it comes at 136.
+The line shows when the next full train comes. If you want less than a full train brings, always enter a
+smallest load.
+
+With a blank **Smallest load**, a wire request can send a train for even one item.
+A stop gets one small load like that at a time, and what's still missing comes later.
 
 Items for the same stop can share a train. If one of them is worth a trip,
 smaller amounts of the others can come along. An item with its own

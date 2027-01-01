@@ -105,7 +105,7 @@ return function(test)
         better.bottom_chest.insert(stack)
       end
       T.lines(better, "top", { { way = "provide", item = "iron-plate" }, { way = "provide", item = "iron-plate/rare" } })
-      T.lines(better, "bottom", { { way = "request", item = "iron-plate", room = 1000 }, { way = "request", item = "iron-plate/rare", room = 1000 } })
+      T.lines(better, "bottom", { { way = "request", item = "iron-plate", room = 1000, full = true }, { way = "request", item = "iron-plate/rare", room = 1000, full = true } })
     end
     -- 9. One of two wires is unplugged.
     local wires = T.track(10, true)

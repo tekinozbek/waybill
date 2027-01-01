@@ -321,10 +321,10 @@ local function why_not(stop, need, provider, given, free, any_train)
       serves = true
       if about.why and about.why[1] == "other-cars" then other = about.why[2] end
       if provider.fits[class] then
-        local full, wagon = trains.capacity(class.facts, item)
+        local full = trains.capacity(class.facts, item)
         if full > 0 then
           fits = true
-          local amount = goods.is_fluid(item) and full or need.smallest or (need.wire and 1) or (need.nearly_out and math.min(wagon, need.space)) or full
+          local amount = goods.is_fluid(item) and full or need.smallest or (need.wire and 1) or full
           least, biggest = math.min(least or amount, amount), math.max(biggest, full)
           if #about.records > 0 then why = "free" elseif why ~= "free" and (not why or about.why[1] == "busy") then why = about.why end
         end
@@ -347,7 +347,13 @@ local function why_not(stop, need, provider, given, free, any_train)
       return reason(4, "waiting", "waybill.smallest-over-wanted", number(need.smallest), number(need.wanted))
     end
     if need.smallest then return reason(4, "fine", "waybill.room-smallest", number(need.space), number(need.smallest)) end
-    return reason(4, "fine", "waybill.room-full", number(need.space), number(least), number(math.ceil(need.line.room * NEARLY_OUT)))
+    if need.wanted < least then
+      local small = reason(4, "waiting", "waybill.less-than-full", number(need.wanted), number(least))
+      -- Several items can fill a train together.
+      for _, line in ipairs(stop.lines) do small.normal = small.normal or line ~= need.line and line.way == "request" end
+      return small
+    end
+    return reason(4, "fine", "waybill.room-full", number(need.space), number(least), number(need.wanted - least))
   end
   local gives = need.wire and given.amount or full_stacks(given.amount, item)
   if gives < least and given.kept then return kept() end
@@ -405,8 +411,9 @@ local function make_load(stop, needs, provider, class, small_coming)
       elseif need.wire then
         small, part.urgent = small or not small_coming, not small_coming
       elseif need.nearly_out then
+        -- A few pieces that only fill up a train aren't urgent.
         local _, wagon = trains.capacity(class.facts, need.item)
-        if amount >= math.min(wagon, need.space) then worth, part.urgent = true, true end
+        part.urgent = amount >= math.min(wagon, need.space)
       end
       urgent = urgent or part.urgent or false
     end

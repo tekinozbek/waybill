@@ -62,8 +62,9 @@ These were decided with the owner. Don't change them without asking.
   unless it's low on fuel: then it goes to a fuel stop, a cleanup stop or a depot, in this order. It
   never goes to a station, because the player may have loaded it for something else.
 - A cleanup stop takes any cargo. It has a Configuration like a station, and no lines.
-- Requests from a wire go at once, for any amount. Amounts that the player types bring full trains.
-  A stop gets one small load for its wire at a time.
+- Requests from a wire go at once, for any amount. A stop gets one small load for its wire at a time.
+- Amounts that the player types bring full trains, or at least the smallest load that the player types. There are no exceptions
+  for a stop that is nearly out: that only changes who goes first. Several items can fill a train together.
 - A station that requests and provides the same item on the same network is a mistake, unless it is a buffer. That is a
   mode of its own, with the lines and settings of a station. Buffers choose their trains last, leave what another station waits for, and never supply
   each other. That counts for all that a station still wants, also if a train is in its way, and once for a stock that

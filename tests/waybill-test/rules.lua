@@ -134,7 +134,7 @@ return function(test)
     f.top_chest.insert({ name = "iron-plate", count = 4800 })
     f.bottom_chest.insert({ name = "iron-plate", count = 2600 })
     T.lines(f, "top", { provide("iron-plate") })
-    T.lines(f, "bottom", { request("iron-plate", 7000) })
+    T.lines(f, "bottom", { request("iron-plate", 10000) })
     tracks.f = f
     -- 10. This train could serve the first track, but can't get there.
     local x = T.track(9)
@@ -209,7 +209,7 @@ return function(test)
 
     -- 2.
     once("m1", tick == 200, function()
-      same("one of them alone doesn't fill the train", { say(m.bottom), hook("trip", m.train) }, { "fine waybill.room-full" })
+      same("one of them alone doesn't fill the train", { say(m.bottom), hook("trip", m.train), hook("stop", m.bottom).lines[1].status.normal or false }, { "waiting waybill.less-than-full", nil, false })
       T.lines(m, "bottom", { request("iron-plate", 6000), request("copper-plate", 6000) })
     end)
     once("m2", seen.m1 and hook("trip", m.train), function()

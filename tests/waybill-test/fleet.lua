@@ -134,7 +134,7 @@ return function(test, part)
         same("the way on the track is longer for the train that is closer on the map", a and b and a > b + 100, true)
       end
       if tick == 100 then near.manual_mode, far.manual_mode = false, false end
-      if tick == 300 then hook("set", to, { lines = { { id = 1, way = "request", item = "iron-plate", room = 1000, hold = 0 } } }) end
+      if tick == 300 then hook("set", to, { lines = { { id = 1, way = "request", item = "iron-plate", room = 1000, smallest = 1000, hold = 0 } } }) end
       if tick == 600 then same("the train with the shorter way goes", { trip(near), trip(far) ~= nil }, { nil, true }) end
     end
   end
@@ -455,7 +455,7 @@ return function(test, part)
         T.lines(track, "top", { line_of("provide"), line_of("request", 2000) })
         T.lines(track, "bottom", { line_of("request", 1000) })
         hook("call", "stops", "set_kind", track.bottom, "station")
-        hook("call", "copies", "unpack", track.bottom, { kind = "station", size = "LCCL", networks = {}, lines = { { way = "request", item = "iron-plate", typed = { room = "1000" }, stock = { red = true }, networks = { "Track " .. (track.x - 1) / 20 } } } })
+        hook("call", "copies", "unpack", track.bottom, { kind = "station", size = "LCCL", networks = {}, lines = { { way = "request", item = "iron-plate", typed = { room = "1000", smallest = "1000" }, stock = { red = true }, networks = { "Track " .. (track.x - 1) / 20 } } } })
       end
       if tick == 900 then same("but they do to a station", { hook("stop", track.bottom).kind, trip(track.train) and trip(track.train).from == track.top }, { "station", true }) end
     end
@@ -542,7 +542,7 @@ return function(test, part)
       end
     end
   end
-  local function two_providers(copper, more, second)
+  local function two_providers(copper, more, second, names)
     return function(track, other, ids)
       T.lines(track, "top", { { way = "provide", item = "iron-plate" } })
       hook("set", other, { lines = { { id = 1, way = "provide", item = "copper-plate", hold = 0, room = 0 } } })
@@ -557,13 +557,16 @@ return function(test, part)
         asks.get_or_create_control_behavior().get_section(1).set_slot(1, { value = { type = "item", name = "copper-plate", quality = "normal" }, min = 8000 })
       end
       if more then track.top.train_stop_priority = 90 end
-      local train = train_of(LONG, track.x, 20, NORTH, ids)
+      local train = train_of(names or SHORT, track.x, 20, NORTH, ids)
       train.manual_mode = false
       return train, { { track.top_chest, "iron-plate", 4800 }, { chest_at(other, 1.5, 0), "copper-plate", copper } }
     end
   end
   turns("two items take turns, whatever the size and the priority", two_providers(1000, true))
-  turns("they also do if both are nearly out", two_providers(4000))
+  turns("they also do if both are nearly out", function(track, other, ids)
+    track.top.train_stop_priority = 90
+    return two_providers(4000)(track, other, ids)
+  end)
   turns("with a smallest load too", two_providers(1000, false, { way = "request", item = "copper-plate", room = 20000, smallest = 1000 }))
   turns("and with a smallest load by wire", two_providers(1000, false, { way = "request", whole = true, smallest = 1000 }))
   turns("and if they come from the same station", function(track, _, ids)
@@ -580,7 +583,7 @@ return function(test, part)
 
   -- The iron comes with a few copper plates. That isn't copper's turn, because another station has far more of it.
   turns("a few pieces on the way don't count as a turn", function(track, other, ids)
-    local train, chests = two_providers(4800)(track, other, ids)
+    local train, chests = two_providers(4800, false, nil, LONG)(track, other, ids)
     T.lines(track, "top", { { way = "provide", item = "iron-plate" }, { way = "provide", item = "copper-plate" } })
     T.lines(track, "bottom", { { way = "request", item = "copper-plate", room = 20000 }, { way = "request", item = "iron-plate", room = 20000 } })
     track.top.train_stop_priority = 90
@@ -588,6 +591,7 @@ return function(test, part)
     more.get_wire_connector(RED, true).connect_to(track.top_chest.get_wire_connector(RED, true))
     chests[1][3] = 4700
     chests[3], chests[4] = { more, "iron-plate", 4700 }, { track.top_chest, "copper-plate", 100 }
+    chests[5] = { chest_at(other, 1.5, 1), "copper-plate", 4800 }
     return train, chests
   end)
 
@@ -729,6 +733,54 @@ return function(test, part)
     chest_at(stop, 1.5, 0).insert({ name = "iron-plate", count = 4400 })
     hook("set", stop, { lines = { { id = 1, way = "provide", item = "iron-plate", room = 0, hold = 0 } } })
   end })
+
+  -- Without a smallest load, only full trains come, whatever the stop has. "more" is added to the provider later.
+  for name, one in pairs({
+    ["nothing left"] = { room = 16000, has = 4000, says = "waiting waybill.provider-low", more = 4000, brings = 8000 },
+    ["with a smaller train"] = { room = 16000, has = 4000, small = true, goes = 4000 },
+    ["less missing than a full train"] = { room = 16000, stock = 10000, has = 8000, says = "fine waybill.room-full" },
+    ["less than a full train"] = { room = 7900, has = 8000, says = "waiting waybill.less-than-full" },
+    ["less, but with a smallest load"] = { room = 7900, smallest = 1000, has = 8000, goes = 7900 },
+    ["exactly one train"] = { room = 8000, has = 8000, goes = 8000 },
+    ["exactly one train, and something left"] = { room = 8000, stock = 100, has = 8000, says = "fine waybill.room-full" },
+  }) do
+    cases[#cases + 1] = function()
+      local track = next_track()
+      for _, chest in pairs({ track.top_chest, track.bottom_chest }) do
+        local more = put("steel-chest", chest.position.x, chest.position.y + 1)
+        more.get_wire_connector(RED, true).connect_to(chest.get_wire_connector(RED, true))
+        local count = chest == track.top_chest and one.has or one.stock or 0
+        for _, each in pairs({ chest, more }) do
+          local part = math.min(count, 4800)
+          if part > 0 then count = count - each.insert({ name = "iron-plate", count = part }) end
+        end
+        if count > 0 then
+          local last = put("steel-chest", chest.position.x, chest.position.y - 1)
+          last.get_wire_connector(RED, true).connect_to(chest.get_wire_connector(RED, true))
+          last.insert({ name = "iron-plate", count = count })
+        end
+      end
+      T.lines(track, "top", { { way = "provide", item = "iron-plate" } })
+      T.lines(track, "bottom", { { way = "request", item = "iron-plate", room = one.room, smallest = one.smallest } })
+      local ids = { [track.network] = true }
+      local list = { train_of(LONG, track.x, -10, NORTH, ids) }
+      if one.small then list[2] = train_of(SHORT, track.x, 30, NORTH, ids) end
+      local function loads()
+        local amounts = {}
+        for i, train in ipairs(list) do amounts[i] = trip(train) and trip(train).load[1].amount or 0 end
+        return amounts
+      end
+      return function(tick)
+        if tick == 200 then for _, train in pairs(list) do train.manual_mode = false end end
+        if tick == 600 then
+          same("a blank smallest load: " .. name, { loads(), one.says and say(track.bottom) }, { one.small and { 0, one.goes } or { one.goes or 0 }, one.says })
+          if one.more then put("steel-chest", track.top_chest.position.x, track.top_chest.position.y - 1).get_wire_connector(RED, true).connect_to(track.top_chest.get_wire_connector(RED, true)) end
+          if one.more then game.surfaces["trips"].find_entity("steel-chest", { track.top_chest.position.x, track.top_chest.position.y - 1 }).insert({ name = "iron-plate", count = one.more }) end
+        end
+        if tick == 900 and one.more then same("then there is enough: " .. name, loads(), { one.brings }) end
+      end
+    end
+  end
 
   -- What is left on a train after its trip. Without fuel, and with no fuel stop.
   for _, clean in pairs({ true, false }) do

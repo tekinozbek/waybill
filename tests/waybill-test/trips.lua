@@ -100,8 +100,11 @@ function T.join(track)
   track.train.manual_mode = false
 end
 
+-- Most tests want less than a full train, so they get a smallest load. With "full", a line has none.
 function T.lines(track, stop, lines)
   for id, line in ipairs(lines) do
+    if line.way == "request" and line.item and not line.smallest and not line.full and (line.room or 0) < 4000 then line.smallest = math.max(1, line.room - line.room % 100) end
+    line.full = nil
     line.id, line.hold, line.room = id, line.hold or 0, line.room or 0
     line.networks = line.networks or { [track.network] = true }
   end
