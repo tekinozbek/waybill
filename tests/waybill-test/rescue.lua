@@ -260,6 +260,19 @@ return function(test)
     end
   end
 
+  -- The player has blocked all slots of a train that waits at a depot.
+  cases[#cases + 1] = function()
+    local track = next_track()
+    for _, wagon in pairs(track.train.cargo_wagons) do wagon.get_inventory(CARGO).set_bar(1) end
+    track.depot = halfway(track, "depot", -30)
+    local had, changes = false, 0
+    return function(tick)
+      local has = errand(track.train) ~= nil
+      if has ~= had then had, changes = has, changes + 1 end
+      if tick == 4000 then same("a train with blocked slots stays at its depot", { changes, track.train.station == track.depot }, { 1, true }) end
+    end
+  end
+
   local run = {}
   return function(tick)
     if tick == 1 then

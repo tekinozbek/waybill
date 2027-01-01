@@ -24,7 +24,7 @@ local goods = require("scripts.goods")
 
 local errands = {}
 
-local FOREVER = 4294967295 -- ticks. A train with cargo waits so long at a depot, because it may be full.
+local FOREVER = 4294967295 -- ticks. A train waits so long at a depot, until it gets a trip.
 
 local SETTLED = 300 -- ticks without a change at a depot, 5 seconds
 local LOW = 1 / 4 -- of the fuel that fits
@@ -320,9 +320,9 @@ local function go(record, kind, avoid)
   if not entity then return false end
   errands.drop(train.id)
   storage.errands[train.id] = { train = train, stop = entity, name = entity.backer_name, rail = entity.connected_rail, kind = kind }
-  -- At a depot it waits for something that never happens to an empty train.
+  -- At a depot it waits forever. Waiting for a full cargo ends at once if the player has blocked all slots.
   local index = (train.get_schedule().get_record_count() or 0) + 1
-  local wait = kind == "fuel" and { type = "fuel_full" } or #goods.contents(train) > 0 and { type = "time", ticks = FOREVER } or { type = "full" }
+  local wait = kind == "fuel" and { type = "fuel_full" } or { type = "time", ticks = FOREVER }
   trains.add_stop(train, entity, { wait }, index, index == 1)
   trains.go(train, entity, index)
   trains.changed(train.id)
