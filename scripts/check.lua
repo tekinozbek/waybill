@@ -12,7 +12,6 @@ end
 
 -- The first mistake in this line as text for the player, or nil if it is fine.
 function check.line(stop, line)
-  local force = stop.entity.force
   if not line.whole and not line.item then return { "waybill.pick-item" } end
   local earlier, mine = true, networks.of(stop, line)
   for _, other in ipairs(stop.lines) do
@@ -21,20 +20,19 @@ function check.line(stop, line)
     elseif earlier and line.whole and other.whole and line.way == other.way then
       return { "waybill.only-one-" .. line.way }
     elseif line.item and line.item == other.item and not line.whole and not other.whole then
-      local item = goods.name(line.item)
-      local meet = networks.meet(mine, networks.of(stop, other))
-      local names = networks.names(force, mine, networks.of(stop, other))
+      local theirs = networks.of(stop, other)
+      local function names() return networks.names(stop.entity.force, mine, theirs) end
       if other.way ~= line.way then
-        if meet and stop.kind ~= "buffer" then return { "waybill.both-ways", item, names } end
+        if stop.kind ~= "buffer" and networks.meet(mine, theirs) then return { "waybill.both-ways", goods.name(line.item), names() } end
       elseif earlier and line.way == "request" then
-        return { "waybill.same-request", item }
-      elseif earlier and meet then
-        return { "waybill.same-provide", item, names }
+        return { "waybill.same-request", goods.name(line.item) }
+      elseif earlier and networks.meet(mine, theirs) then
+        return { "waybill.same-provide", goods.name(line.item), names() }
       end
     end
   end
   local by_wire = line.way == "request" and line.whole
-  local stock, wanted = wires.colors(stop, line, "stock"), wires.colors(stop, line, "wanted")
+  local stock, wanted = wires.colors(stop, line, "stock"), by_wire and wires.colors(stop, line, "wanted")
   if not next(stock) then return { "waybill.pick-stock-wire" } end
   if by_wire and not next(wanted) then return { "waybill.pick-wanted-wire" } end
   local both = by_wire and shared(stock, wanted)
@@ -51,9 +49,9 @@ function check.line(stop, line)
       return { "waybill.smallest-too-big", line.smallest, line.room }
     end
     -- Trains bring only full stacks.
-    local stack = goods.stack(line.item) or 1
-    local load = line.smallest and math.ceil(line.smallest / stack) * stack
-    if load and load > line.room and stack > 1 then return { "waybill.smallest-in-stacks", line.smallest, load, line.room, stack } end
+    local stack = line.smallest and goods.stack(line.item) or 1
+    local load = stack > 1 and math.ceil(line.smallest / stack) * stack
+    if load and load > line.room then return { "waybill.smallest-in-stacks", line.smallest, load, line.room, stack } end
   end
 end
 

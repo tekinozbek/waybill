@@ -158,6 +158,10 @@ return function(test)
     end
     if tick == 5 * ROUND + 1 then
       same("all trains are on a trip", hook("trips"), TRAINS)
+      local rows, count = hook("call", "overview", "trips", game.forces.player, 60)
+      same("the overview makes only the rows that it shows, and counts all", { #rows, count }, { 60, TRAINS })
+      rows, count = hook("call", "overview", "problems", game.forces.player, 60)
+      same("also of what needs a look", { #rows, count }, { 60, #hook("call", "overview", "problems", game.forces.player) })
       build_lines()
     end
     if tick > 5 * ROUND + 1 then

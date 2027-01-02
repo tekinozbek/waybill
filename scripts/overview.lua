@@ -36,57 +36,71 @@ local function about(trip, state)
   return state == "coming" and trips.describe(trip) or { "waybill.is-" .. state, trips.describe(trip) }
 end
 
--- Trains come first, because they stand in the way of others. Texts take the most time, so with "most", only that many
--- rows of trips have one.
+-- Trains come first, because they stand in the way of others. Rows take the most time, so with "most", it makes only that
+-- many. The second answer is how many there are in all.
 function overview.problems(force, most)
-  local rows = {}
+  local rows, count, team = {}, 0, force.index
+  -- If there is another row to make.
+  local function more()
+    count = count + 1
+    return count <= (most or math.huge)
+  end
   for id, record in pairs(storage.trains) do
-    if record.train.valid and record.train.front_stock.force == force then
+    if record.train.valid and trains.home(record).force == team then
       local trip, errand = storage.trips[id], storage.errands[id]
       local state = trip and trips.state(trip)
-      if trip and state ~= "coming" then
-        rows[#rows + 1] = train_row(id, #rows < (most or math.huge) and about(trip, state) or "")
-      elseif not trip and errand and (errand.late or errand.why == "no-fuel") then
-        rows[#rows + 1] = train_row(id, { "waybill.is-waiting", errands.describe(id) })
-      elseif not trip and record.blocks and record.blocks.valid then
-        rows[#rows + 1] = train_row(id, { "waybill.in-the-way", id, record.blocks.backer_name })
-      elseif not trip and record.away and not record.thirsty and not (errand and errand.kind == "cleanup") then
-        rows[#rows + 1] = train_row(id, { "waybill.train-away", id })
-      elseif not trip and record.free == "cargo" and (not errand or record.thirsty and errand.kind == "depot") then
-        rows[#rows + 1] = train_row(id, { trains.why_text(record, "cargo"), id })
-      elseif not trip and record.thirsty and not (errand and errand.kind == "fuel") then
-        rows[#rows + 1] = train_row(id, { "waybill.train-low-fuel", id })
+      local text
+      if trip then
+        if state ~= "coming" and more() then text = about(trip, state) end
+      elseif errand and (errand.late or errand.why == "no-fuel") then
+        text = more() and { "waybill.is-waiting", errands.describe(id) }
+      elseif record.blocks and record.blocks.valid then
+        text = more() and { "waybill.in-the-way", id, record.blocks.backer_name }
+      elseif record.away and not record.thirsty and not (errand and errand.kind == "cleanup") then
+        text = more() and { "waybill.train-away", id }
+      elseif record.free == "cargo" and (not errand or record.thirsty and errand.kind == "depot") then
+        text = more() and { trains.why_text(record, "cargo"), id }
+      elseif record.thirsty and not (errand and errand.kind == "fuel") then
+        text = more() and { "waybill.train-low-fuel", id }
       end
+      if text then rows[#rows + 1] = train_row(id, text) end
     end
   end
   for unit, stop in pairs(storage.stops) do
-    if kinds.has_lines(stop) and stop.entity.valid and stop.entity.force == force then
+    if kinds.has_lines(stop) and stop.entity.valid and stop.entity.force_index == team then
       local text = trouble_of(stop)
-      if text then rows[#rows + 1] = stop_row(unit, { "waybill.alert", stop.entity.backer_name, text }) end
+      if text and more() then rows[#rows + 1] = stop_row(unit, { "waybill.alert", stop.entity.backer_name, text }) end
     end
   end
-  return rows
+  return rows, count
 end
 
 function overview.trips(force, most)
-  local rows = {}
+  local rows, count, team = {}, 0, force.index
   for id, trip in pairs(storage.trips) do
-    if trip.train.valid and trip.train.front_stock.force == force then
-      rows[#rows + 1] = train_row(id, #rows < (most or math.huge) and about(trip, trips.state(trip)) or "")
+    local record = storage.trains[id]
+    if trip.train.valid and (record and trains.home(record).force or trip.train.front_stock.force_index) == team then
+      count = count + 1
+      if count <= (most or math.huge) then rows[#rows + 1] = train_row(id, about(trip, trips.state(trip))) end
     end
   end
-  return rows
+  return rows, count
 end
 
 -- How many stops and trains are on each network. What is on all networks counts for each.
 function overview.networks(force)
-  local rows, about = {}, {}
+  local rows, about, team = {}, {}, force.index
+  local on_all = { stops = 0, trains = 0, free = 0 }
   for _, network in ipairs(networks.all(force)) do about[network.id] = { stops = 0, trains = 0, free = 0 } end
   local function count(ids, field)
-    for id, one in pairs(about) do if not next(ids) or ids[id] then one[field] = one[field] + 1 end end
+    if not next(ids) then on_all[field] = on_all[field] + 1 return end
+    for id in pairs(ids) do
+      local one = about[id]
+      if one then one[field] = one[field] + 1 end
+    end
   end
   for _, stop in pairs(storage.stops) do
-    if kinds.has_lines(stop) and stop.entity.valid and stop.entity.force == force then
+    if kinds.has_lines(stop) and stop.entity.valid and stop.entity.force_index == team then
       local ids, all = {}, #stop.lines == 0 and not next(stop.networks)
       for _, line in ipairs(stop.lines) do
         local mine = networks.of(stop, line)
@@ -98,7 +112,7 @@ function overview.networks(force)
     end
   end
   for _, record in pairs(storage.trains) do
-    if record.train.valid and record.train.front_stock.force == force then
+    if record.train.valid and trains.home(record).force == team then
       local ids = trains.settings(record).networks
       count(ids, "trains")
       if record.free == "free" then count(ids, "free") end
@@ -106,13 +120,13 @@ function overview.networks(force)
   end
   for _, network in ipairs(networks.all(force)) do
     local one = about[network.id]
-    rows[#rows + 1] = { text = { "waybill.network-users", network.name, one.stops, one.trains, one.free } }
+    rows[#rows + 1] = { text = { "waybill.network-users", network.name, one.stops + on_all.stops, one.trains + on_all.trains, one.free + on_all.free } }
   end
   return rows
 end
 
 -- Writes the rows into the old ones, so that the list doesn't jump while the player reads it.
-local function fill(content, rows, most, nothing)
+local function fill(content, rows, count, most, nothing)
   content.nothing.visible = #rows == 0
   content.nothing.caption = nothing
   local list, shown = content.rows, math.min(#rows, most)
@@ -130,20 +144,22 @@ local function fill(content, rows, most, nothing)
     row.says.caption = about.text
   end
   for i = #old, shown + 1, -1 do old[i].destroy() end
-  content.more.visible = #rows > most
-  content.more.caption = { "waybill.more-rows", math.min(MOST, #rows - most) }
+  content.more.visible = count > most
+  content.more.caption = { "waybill.more-rows", math.min(MOST, count - most) }
 end
 
 function overview.refresh(player)
   local frame = player.gui.screen[overview.NAME]
   if not frame then return end
   local list, force, most = frame.list, player.force, storage.panels[player.index].most or {}
-  local problems, going = overview.problems(force, most.problems or MOST), overview.trips(force, most.trips or MOST)
-  list["problems-header"].title.caption = { "waybill.needs-a-look", #problems }
-  list["trips-header"].title.caption = { "waybill.trips-now", #going }
-  fill(list.problems, problems, most.problems or MOST, { "waybill.no-problems" })
-  fill(list.trips, going, most.trips or MOST, { "waybill.no-trips" })
-  fill(list.networks, overview.networks(force), most.networks or MOST, { "waybill.no-networks" })
+  local problems, problem_count = overview.problems(force, most.problems or MOST)
+  local going, trip_count = overview.trips(force, most.trips or MOST)
+  local all = overview.networks(force)
+  list["problems-header"].title.caption = { "waybill.needs-a-look", problem_count }
+  list["trips-header"].title.caption = { "waybill.trips-now", trip_count }
+  fill(list.problems, problems, problem_count, most.problems or MOST, { "waybill.no-problems" })
+  fill(list.trips, going, trip_count, most.trips or MOST, { "waybill.no-trips" })
+  fill(list.networks, all, #all, most.networks or MOST, { "waybill.no-networks" })
 end
 
 function overview.close(player)
