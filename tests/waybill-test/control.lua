@@ -158,6 +158,8 @@ local function save_run(tick)
     -- In a line by wire, s is the stack size of each item.
     local all = { whole = true, way = "request" }
     same("s in a line by wire", hook("typed", all, "smallest", "10 * s")[2], false)
+    same("math that works only for stacks of 20", hook("typed", { whole = true }, "smallest", "10+(25-(s-20)^2)^0.5"), { 15, false })
+    same("the other items say so", hook("each", "smallest", "10+(25-(s-20)^2)^0.5", { "rocket-fuel", "iron-plate" }), { 15, "mistake" })
     same("nonsense in a line by wire", hook("typed", { whole = true }, "smallest", "10 * x")[2], true)
     same("ten stacks of each item", hook("each", "smallest", "10 * s", { "iron-plate", "electronic-circuit", "steel-chest" }), { 1000, 2000, 500 })
     same("a plain number is the same for each", hook("each", "hold", "70", { "iron-plate", "electronic-circuit" }), { 70, 70 })

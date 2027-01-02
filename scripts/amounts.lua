@@ -10,8 +10,21 @@ local goods = require("scripts.goods")
 local amounts = {}
 
 local FIELDS = { "room", "smallest", "hold" }
--- To see if math with s can be worked out, when there is no single item. It may work only for some of them.
+-- To see if math with s can be worked out, when there is no single item. It may work only for some of them. These are
+-- tried first, because most items have such stacks, and then all others that are in the game.
 local ANY_STACK = { 50, 100, 200, 10, 1 }
+local all_stacks -- only what follows from the items in the game, so it is the same for all players
+local function stacks_in_game()
+  if all_stacks then return all_stacks end
+  local seen, list = {}, {}
+  for _, stack in ipairs(ANY_STACK) do seen[stack], list[#list + 1] = true, stack end
+  for _, item in pairs(prototypes.item) do
+    local stack = item.stack_size
+    if not seen[stack] then seen[stack], list[#list + 1] = true, stack end
+  end
+  all_stacks = list
+  return list
+end
 local MOST = 2000000000 -- the biggest amount that a wire can carry is a little more
 
 local function work_out(text, stack)
@@ -29,7 +42,10 @@ function amounts.set(line, field, text)
   if text ~= "" then
     if line.whole then
       value = nil
-      for _, stack in ipairs(ANY_STACK) do value = value or work_out(text, stack) end
+      for _, stack in ipairs(stacks_in_game()) do
+        value = work_out(text, stack)
+        if value then break end
+      end
     else
       value = work_out(text, line.item and goods.stack(line.item))
     end
