@@ -1,6 +1,6 @@
 {
   "name": "waybill",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "Waybill (unstable)",
   "author": "Tekin Ozbek",
   "description": "Design advanced train logistics with normal train stops. No combinators, no guesswork.",

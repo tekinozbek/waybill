@@ -1,4 +1,47 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.0
+Date: 2027-01-02
+  Features:
+    - Buffers. Set "Mode" to "Buffer" for a stop that stores items for other stations. It can request and
+      provide the same item. It gets its trains after all stations, and buffers never send anything to
+      each other.
+    - Cleanup stops. A train unloads there when it has cargo that no station takes, or that Waybill didn't
+      order.
+    - A place in the "Configuration" can be a *, which takes a cargo or a fluid wagon. All wagons of a
+      train on these places must be the same kind.
+    - A load can wait for a train that is still unloading, if that train should get there before an idle
+      one. The map setting "Longest wait for a closer train" says how long. It is 25 seconds at first, and
+      0 turns it off.
+    - The command /waybill-debug writes a file for bug reports. The README says how to report a bug.
+  Changes:
+    - Wire points send what is in a wagon or locomotive as a number below 0 now. A number above 0 is what a
+      wagon still needs. If your inserters take their filters from a wire point while a train unloads,
+      use "Enable/disable" with the condition "Anything < 0" instead.
+    - If you type an amount and leave "Smallest load" blank, only full trains come. Before, a smaller load
+      could come when less than a quarter was left. Enter a smallest load if you want less than a full
+      train brings.
+    - The items that one stop requests take turns, so one item can't keep the others waiting forever.
+    - If several trains can bring the same load, the smallest one goes. If they are still alike, the one
+      with the shortest way on the track goes.
+    - Idle trains wait at depots near the stations where trains load often. The priority of a depot still
+      counts first.
+    - Idle trains refuel when less than half of their fuel is left, if a fuel stop and a depot are free.
+    - A stop that is upgraded keeps its settings, its wire points and its trips.
+    - Big networks take about half the time in each tick, and the overview is faster.
+  Bugfixes:
+    - Fixed crashes when the rail at a stop was gone.
+    - Fixed that a train was sent to a station where another one couldn't leave or was in manual mode.
+    - Fixed that a train with cargo and little fuel went to another station before it refueled.
+    - Fixed that a wagon kept its blocked slots if it was upgraded while it loaded.
+    - Fixed that a train came for items that inserters still held.
+    - Fixed that an empty train with all slots blocked left its depot and came back all the time.
+    - Fixed that an item with a smallest load could wait forever, because small amounts of other items took
+      its slots.
+    - Fixed that copy and paste, and blueprints, also copied the temporary stops and blocked slots of a trip.
+    - Fixed that wire points stopped working for trains on their way to a stop that was set to "Not used".
+    - Fixed that math in a number box of a wire line was marked as wrong if it didn't work for some common
+      stack sizes.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.0
 Date: 2026-12-31
   Features:
