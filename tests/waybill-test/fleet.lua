@@ -874,6 +874,55 @@ return function(test, part)
   local first_shares = #cases + 1
   local function copper_of(count) return { name = "copper-plate", count = count } end
   local function full(item, room) return { way = "request", item = item, room = room } end
+  -- One stack each of other items comes first in the train, and then the iron can't meet its smallest load. However many
+  -- there are, the iron still gets its train.
+  for _, count in pairs({ 4, 5, 9 }) do
+    cases[#cases + 1] = function()
+      local track = T.track(next_track_index())
+      for _, wagon in pairs(track.train.cargo_wagons) do wagon.get_inventory(defines.inventory.cargo_wagon).set_bar(6) end
+      local provides, requests = {}, {}
+      for i, item in ipairs({ "coal", "stone", "iron-ore", "copper-ore", "wood", "copper-plate", "steel-plate", "stone-brick", "sulfur" }) do
+        if i <= count then
+          local stack = prototypes.item[item].stack_size
+          track.top_chest.insert({ name = item, count = stack })
+          provides[i], requests[i] = { way = "provide", item = item }, { way = "request", item = item, room = 10 * stack }
+        end
+      end
+      track.top_chest.insert(iron_of(1000))
+      track.bottom_chest.insert(iron_of(500))
+      provides[count + 1] = { way = "provide", item = "iron-plate" }
+      requests[count + 1] = { way = "request", item = "iron-plate", room = 1500, smallest = 1000 }
+      T.lines(track, "top", provides)
+      T.lines(track, "bottom", requests)
+      return function(tick)
+        if tick ~= 600 then return end
+        local load = {}
+        for _, one in ipairs(trip(track.train) and trip(track.train).load or {}) do load[one.item] = one.amount end
+        same("a smallest load after " .. count .. " other items", load, { ["iron-plate"] = 1000 })
+      end
+    end
+  end
+  -- Iron fills all slots that it can use. Some copper, in slots that the player keeps for it, doesn't stop that load.
+  for _, first in pairs({ "iron-plate", "copper-plate" }) do
+    cases[#cases + 1] = function()
+      local track = T.track(next_track_index())
+      for _, wagon in pairs(track.train.cargo_wagons) do
+        local inventory = wagon.get_inventory(defines.inventory.cargo_wagon)
+        inventory.set_bar(11)
+        for i = 1, 5 do inventory.set_filter(i, "copper-plate") end
+      end
+      track.top_chest.insert(iron_of(1000))
+      track.top_chest.insert(copper_of(100))
+      T.lines(track, "top", { { way = "provide", item = "iron-plate" }, { way = "provide", item = "copper-plate" } })
+      T.lines(track, "bottom", { full(first, 4000), full(first == "iron-plate" and "copper-plate" or "iron-plate", 4000) })
+      return function(tick)
+        if tick ~= 600 then return end
+        local load = {}
+        for _, one in ipairs(trip(track.train) and trip(track.train).load or {}) do load[one.item] = one.amount end
+        same("a full load with some copper in its own slots, first " .. first, load, { ["iron-plate"] = 1000, ["copper-plate"] = 100 })
+      end
+    end
+  end
   -- Neither item fills a train alone, but both do. Then the parked train leaves, and one train brings both.
   for _, blocked in pairs({ true, false }) do
     local parked

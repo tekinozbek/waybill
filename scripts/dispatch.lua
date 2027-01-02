@@ -429,34 +429,31 @@ local function make_load(stop, needs, provider, class, small_coming, later)
         part.urgent = amount >= math.min(wagon, need.space)
       end
       urgent = urgent or part.urgent or false
+      -- A few pieces that come along later, in slots that the player keeps for them, don't change that.
+      worth = worth or trains.is_full(wagons, load)
       if trains.is_packed(wagons) then break end
     end
   end
   if #load == 0 then return end
-  worth = worth or trains.is_full(wagons, load)
   if not worth and not small then return end
   return { parts = load, urgent = urgent, small = small and not worth, used = used }
 end
 
 -- The same, but if that load isn't worth a trip, another one may be: what goes first can take the room that something
--- else needs for its smallest load. So each need may go first.
-local MOST_FIRST = 5
+-- else needs for its smallest load. So each need that is worth a trip alone may go first. With a limit to how
+-- many are tried, what comes after it could wait forever.
 local function best_load(stop, needs, provider, class, small_coming)
   local load = make_load(stop, needs, provider, class, small_coming)
   if load or #needs == 1 then return load end
-  local count = 0
-  for _, first in ipairs(needs) do
-    local gives = false
-    for _, one in ipairs(provider.gives[first] or {}) do gives = gives or one.amount > 0 end
-    if gives then
-      count = count + 1
-      if count > MOST_FIRST then return end
-      if count > 1 then
-        local order = { first }
-        for _, need in ipairs(needs) do if need ~= first then order[#order + 1] = need end end
-        load = make_load(stop, order, provider, class, small_coming)
-        if load then return load end
-      end
+  for i, first in ipairs(needs) do
+    local gives, full = 0, trains.class_capacity(class, first.item)
+    for _, one in ipairs(provider.gives[first] or {}) do gives = math.max(gives, one.amount) end
+    local least = first.smallest or full
+    if i > 1 and full > 0 and full >= least and math.min(first.space, gives) >= least then
+      local order = { first }
+      for _, need in ipairs(needs) do if need ~= first then order[#order + 1] = need end end
+      load = make_load(stop, order, provider, class, small_coming)
+      if load then return load end
     end
   end
 end
