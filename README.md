@@ -166,9 +166,12 @@ inserters can already load or unload it.
 If one stop requests several items, small orders by wire and items that are nearly out go
 first. An item is nearly out when less than a quarter of what you want is there or on its way.
 Otherwise, the item that has waited longest goes first, so they take turns. A train
-that is sent for an item starts its wait again. That counts for the item that it brings most of, and
-for each one that it brings at least half as much of as a train could bring now. A few pieces
-that only fill up a train don't count.
+that is sent for an item starts its wait again. That counts for each item that it brings at least half
+as much of as a train could bring now. A few pieces that only fill up a train don't count.
+
+One item always counts, also if the train brings less than half of each: the one that comes closest to
+what a train could bring now. For example, 100 of 300 is closer than 200 of 1,000. If a train brings
+something that is nearly out, one of those items always counts.
 
 If several stations can provide the same item, the one with the highest priority goes first.
 

@@ -41,8 +41,9 @@ These were decided with the owner. Don't change them without asking.
   until it goes there, or else two trains could wait for each other.
 - The items that one stop requests take turns. Of equally urgent loads, the one with the item that has waited longest goes
   first, before the priority of the provider and the size of the load. Within a train, that item is loaded first too. A
-  load is only an item's turn if it brings at least half of what the best load could bring of it now. If that counts for none
-  of its items, it is the turn of the one that it brings most of. Or else a provider with a high priority and little stock
+  load is only an item's turn if it brings at least half of what the best load could bring of it now. It is always the
+  turn of at least one: the one with the highest share of what the best load could bring, among the urgent ones if there are
+  any. Or else a provider with a high priority and little stock
   could send small loads of one item forever, and the others would never come.
 - A load waits for a train that is nearly free only if that one should be at the provider earlier than the idle one. A map
   setting says how long at most, with 25 seconds as its default, and 0 turns it off. Urgent loads never wait.
