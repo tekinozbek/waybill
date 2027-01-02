@@ -1,10 +1,11 @@
 -- Trips: one train brings one or more items from one stop to another.
+--   storage.trips_at = { from = { [unit number of a stop] = list of trips }, to = the same }
 --   storage.trips[train id] = {
 --     train, from, to   the train and the two train stops
+--     from_unit, to_unit  the unit numbers of both stops, also when they are gone
 --     from_name, to_name  their names when the trip began, as they are in the schedule
 --     load              list of { item, amount, line = the id of the line that provides it, from_wires and to_wires
 --                       = the wires with the stock of this item at both stops, as { red = true } }
---     from_unit, to_unit  the unit numbers of the stops
 --     small             true if it is a small load for a request by wire
 --     stage             "pick-up", "loading", "bring" or "unloading"
 --     from_rail, to_rail  the rails at the stops, as they are in the schedule
@@ -32,11 +33,41 @@ local util = require("util")
 local trips = {}
 
 local known -- see count_at
+-- Call this when a trip begins or ends. What is on the trains is still the same.
+local function forget_counts() known = known and { cargo = known.cargo, left = known.left, exact = known.exact } end
 local SWING = 120 -- ticks in which an inserter puts down what it holds, also a slow one
 local NO_LIMIT = 4294967295 -- what the game says for a stop without a train limit
 
+-- The trips from and to each stop, oldest first. Looking through all trips for each stop would take long.
+local NONE = {} -- never changed
+local function trips_at(way, unit) return storage.trips_at[way][unit] or NONE end
+
+local function add_trip(id, trip)
+  storage.trips[id] = trip
+  for way, unit in pairs({ from = trip.from_unit, to = trip.to_unit }) do
+    local all = storage.trips_at[way]
+    all[unit] = all[unit] or {}
+    table.insert(all[unit], trip)
+  end
+end
+
+local function remove_trip(id, trip)
+  storage.trips[id] = nil
+  for way, unit in pairs({ from = trip.from_unit, to = trip.to_unit }) do
+    local all = storage.trips_at[way]
+    for i, other in ipairs(all[unit]) do
+      if other == trip then
+        table.remove(all[unit], i)
+        break
+      end
+    end
+    if #all[unit] == 0 then all[unit] = nil end
+  end
+end
+
 function trips.init()
   storage.trips = storage.trips or {}
+  storage.trips_at = storage.trips_at or { from = {}, to = {} }
   storage.lost = storage.lost or {} -- [unit number of a destroyed wagon] = { force, to, text }, see trips.died
 end
 
@@ -164,11 +195,12 @@ function trips.start(train, from, to, load, small)
   local bars, wagons = trains.block_slots(train, load)
   local trip = {
     train = train, from = from, to = to, from_name = from.backer_name, to_name = to.backer_name,
-    from_unit = from.unit_number, to_unit = to.unit_number, from_rail = from.connected_rail, to_rail = to.connected_rail, load = load, small = small, stage = "pick-up",
+    from_unit = from.unit_number, to_unit = to.unit_number,
+    from_rail = from.connected_rail, to_rail = to.connected_rail, load = load, small = small, stage = "pick-up",
     bars = bars, wagons = wagons, buffer = is_buffer(from),
   }
-  storage.trips[train.id] = trip
-  known = known and {}
+  add_trip(train.id, trip)
+  forget_counts()
   history.add("train %d: trip from %s to %s with %s", train.id, history.stop(from), history.stop(to), plain(load))
   errands.count_use(from)
   trains.changed(train.id)
@@ -183,11 +215,12 @@ function trips.deliver(train, to, load, buffer)
   errands.drop(train.id)
   local trip = {
     train = train, from = to, to = to, from_name = to.backer_name, to_name = to.backer_name,
-    from_unit = to.unit_number, to_unit = to.unit_number, from_rail = to.connected_rail, to_rail = to.connected_rail, load = load, stage = "bring", buffer = buffer,
+    from_unit = to.unit_number, to_unit = to.unit_number,
+    from_rail = to.connected_rail, to_rail = to.connected_rail, load = load, stage = "bring", buffer = buffer,
   }
   history.add("train %d: brings %s to %s", train.id, plain(load), history.stop(to))
-  storage.trips[train.id] = trip
-  known = known and {}
+  add_trip(train.id, trip)
+  forget_counts()
   trains.changed(train.id)
   local index = (train.get_schedule().get_record_count() or 0) + 1
   add_stops(train, trip, index, index == 1)
@@ -205,7 +238,7 @@ local function keep_cargo(train, trip, avoid)
   local record = train.valid and storage.trains[train.id]
   if not record or #goods.contents(train) == 0 then return end
   record.away = { avoid = avoid, till = avoid and game.tick + trains.RETRY or nil, buffer = trip.buffer }
-  record.free = nil
+  trains.forget_free(record)
 end
 
 -- The game switches a train to manual mode when its schedule gets empty. "manual" is true if the player had
@@ -214,8 +247,8 @@ end
 local function finish(id, trip, manual, avoid)
   history.add("train %d: the trip ends in the stage %s, with %s", id, trip.stage, trip.train.valid and plain(goods.contents(trip.train)) or "the train gone")
   clear_alert(trip)
-  storage.trips[id] = nil
-  known = known and {}
+  remove_trip(id, trip)
+  forget_counts()
   trains.changed(id)
   if trip.train.valid and not manual then trains.keep_automatic(trip.train) end
   if trip.bars then trains.free_slots(trip.bars) end
@@ -242,8 +275,6 @@ function trips.follow(id)
   if not train.valid then return finish(id, trip) end
   local left, parts = {}, parts_of(train, trip)
   for _, is in pairs(parts) do left[is] = true end
-  trip.from_unit = trip.from_unit or trip.from.valid and trip.from.unit_number or nil
-  trip.to_unit = trip.to_unit or trip.to.valid and trip.to.unit_number or nil
   if trains.is_replaced(trip.to, trip.to_unit) or (left.load and trains.is_replaced(trip.from, trip.from_unit)) then return end
   if not trip.to.valid or (left.load and not trip.from.valid) then
     local gone, locomotive = trip.to.valid and trip.from_name or trip.to_name, train.front_stock
@@ -293,7 +324,6 @@ function trips.follow(id)
     return
   end
   if trip.stage ~= before then history.add("train %d: %s", id, trip.stage) end
-  if known and trip.stage ~= before then known.to_load = nil end
   -- It moves on, so it isn't late any more. In manual mode the game says that it isn't at the stop, but it still is.
   if trip.stage ~= before and (trip.late or trip.held) then
     local stays = trip.held and trip.held.valid and was_loading == trips.is_loading(trip) and trains.is_at(train, trip.held)
@@ -402,6 +432,7 @@ end
 
 -- A stop was upgraded, so another entity takes its place. "old" and "new" are their unit numbers.
 function trips.replace_stop(old, new, entity)
+  for _, all in pairs(storage.trips_at) do all[old], all[new] = nil, all[old] end
   for id, trip in pairs(storage.trips) do
     local is = false
     for _, way in pairs({ "from", "to" }) do
@@ -520,85 +551,73 @@ end
 function trips.start_tick() known = {} end
 function trips.end_tick() known = nil end
 
--- What trains still have to load, by the wires of the stop and by the networks that these are in. Looking through all
--- trips for each stop would take long.
-local function still_to_load()
-  if known and known.to_load then return known.to_load end
-  local stops, networks = {}, {}
-  local function add(list, key, entry)
-    list[key] = list[key] or {}
-    table.insert(list[key], entry)
+-- How much of a part of a load isn't on the train yet.
+local function still_to_load(trip, part)
+  local left = known and known.left
+  if left and left[part] then return left[part] end
+  local amount = math.max(0, part.amount - goods.on_train(trip.train, part.item))
+  if known then
+    known.left = left or {}
+    known.left[part] = amount
   end
-  for _, trip in pairs(storage.trips) do
-    if trip.train.valid and trips.is_loading(trip) and trip.from.valid then
-      for _, part in ipairs(trip.load) do
-        local entry = { train = trip.train, part = part }
-        local seen = { [0] = true }
-        for color in pairs(part.from_wires) do
-          add(stops, trip.from.unit_number .. color, entry)
-          local id = wires.network_id(trip.from, color)
-          if not seen[id] then
-            seen[id] = true
-            add(networks, id, entry)
-          end
-        end
-      end
-    end
-  end
-  local all = { stops = stops, networks = networks }
-  if known then known.to_load = all end
-  return all
+  return amount
 end
 
-local function count_from(stop, colors)
-  local all, total, seen = still_to_load(), {}, {}
-  local function count(list)
-    for _, entry in ipairs(list or {}) do
-      if not seen[entry] then
-        seen[entry] = true
-        local item = entry.part.item
-        entry.amount = entry.amount or math.max(0, entry.part.amount - goods.on_train(entry.train, item))
-        total[item] = (total[item] or 0) + entry.amount
+-- Adds what the trips from or to one stop take from or bring to this stock. "own" is true if it is the same stop. Another one has to
+-- be connected by the wires for this item.
+local function count_trips(total, way, unit, own, stop, mine, colors)
+  local entity = stop.entity
+  for _, trip in ipairs(trips_at(way, unit)) do
+    local loading = trips.is_loading(trip)
+    if (loading or way == "to") and trip.train.valid and trip[way].valid then
+      for _, part in ipairs(loading and trip.load or on_board(trip.train)) do
+        local counts = own and way == "to"
+        if not counts then
+          local theirs = way == "from" and part.from_wires or loading and part.to_wires or wires_for(trip, part.item)
+          if own then
+            counts = theirs.red and colors.red or theirs.green and colors.green
+          else
+            counts = wires.connected(trip[way], theirs, entity, colors, unit, mine)
+          end
+        end
+        if counts then total[part.item] = (total[part.item] or 0) + (way == "from" and still_to_load(trip, part) or part.amount) end
       end
     end
   end
-  for color in pairs(colors) do
-    count(all.stops[stop.entity.unit_number .. color])
-    local id = wires.network_id(stop.entity, color)
-    if id ~= 0 then count(all.networks[id]) end
-  end
-  return total
+end
+
+-- Call this before a train is sent, so that what trips take and bring is counted with the wires as they are now. Until then,
+-- storage.by_network is good enough: a wire that was connected a moment ago may not be in it yet. Asking the game for the
+-- networks of all these stops takes long.
+function trips.count_exactly()
+  if not known or known.exact then return end
+  for _, all in pairs(storage.trips_at) do for unit in pairs(all) do wires.note(unit) end end
+  forget_counts()
+  known.exact = true
 end
 
 local function count_at(stop, line, way)
-  local colors = wires.colors(stop, line, "stock")
-  local key = way .. stop.entity.unit_number .. (colors.red and "r" or "") .. (colors.green and "g" or "")
-  if known and known[key] then return known[key] end
-  if way == "from" then
-    local total = count_from(stop, colors)
-    if known then known[key] = total end
-    return total
-  end
-  local total = {}
-  for _, trip in pairs(storage.trips) do
-    local train = trip.train
-    local loading = trips.is_loading(trip)
-    if train.valid and not loading and trip.to.valid then
-      -- There may be more on it than was ordered, or something else.
-      for _, part in ipairs(on_board(train)) do
-        if trip.to == stop.entity or wires.connected(trip.to, wires_for(trip, part.item), stop.entity, colors) then
-          total[part.item] = (total[part.item] or 0) + part.amount
-        end
-      end
-    elseif train.valid and loading then
-      for _, part in ipairs(trip.load) do
-        if trip.to.valid and (trip.to == stop.entity or wires.connected(trip.to, part.to_wires, stop.entity, colors)) then
-          total[part.item] = (total[part.item] or 0) + part.amount
-        end
+  local colors, mine = wires.colors(stop, line, "stock"), stop.entity.unit_number
+  local which = (colors.red and 1 or 0) + (colors.green and 2 or 0)
+  local counted = known and known[way]
+  local totals = counted and counted[mine]
+  if totals and totals[which] then return totals[which] end
+  local total, seen = {}, { [mine] = true }
+  count_trips(total, way, mine, true, stop, mine, colors)
+  for color in pairs(colors) do
+    local id = wires.network_id(stop.entity, color, mine)
+    for unit in pairs(storage.by_network[id] or NONE) do
+      if not seen[unit] then
+        seen[unit] = true
+        count_trips(total, way, unit, false, stop, mine, colors)
       end
     end
   end
-  if known then known[key] = total end
+  if known then
+    known[way] = counted or {}
+    known[way][mine] = totals or {}
+    known[way][mine][which] = total
+  end
   return total
 end
 
@@ -611,8 +630,8 @@ function trips.coming(stop, line, item) return count_at(stop, line, "to")[item] 
 -- that it is true for.
 function trips.of(stop, way, wanted)
   local list = {}
-  for _, trip in pairs(storage.trips) do
-    if trip.train.valid and trip[way] == stop.entity then
+  for _, trip in ipairs(trips_at(way, stop.entity.unit_number)) do
+    if trip.train.valid then
       for _, part in ipairs(trip.load) do
         if not wanted or wanted(part) then
           list[#list + 1] = trip
@@ -630,8 +649,8 @@ function trips.in_hands(stop, item)
   local hands = stop.in_hands
   if hands and game.tick >= hands.till then stop.in_hands, hands = nil, nil end
   local most = hands and hands[item] or 0
-  for _, trip in pairs(storage.trips) do
-    if trip.stage == "unloading" and trip.train.valid and trip.to == stop.entity then
+  for _, trip in ipairs(trips_at("to", stop.entity.unit_number)) do
+    if trip.stage == "unloading" and trip.train.valid then
       for _, part in ipairs(trip.load) do
         if part.item == item then most = math.max(most, part.amount - goods.on_train(trip.train, item)) end
       end
@@ -642,8 +661,8 @@ end
 
 -- If a small load is on its way to this stop.
 function trips.small_one_coming(stop)
-  for _, trip in pairs(storage.trips) do
-    if trip.small and trip.train.valid and trip.to == stop.entity then return true end
+  for _, trip in ipairs(trips_at("to", stop.entity.unit_number)) do
+    if trip.small and trip.train.valid then return true end
   end
   return false
 end
@@ -663,11 +682,14 @@ function trips.free_places(entity)
       if train.id ~= idle.id and (train.station == entity or train.path_end_stop == entity) then count = count + 1 end
     end
   end
-  for _, trip in pairs(storage.trips) do
-    local train = trip.train
-    if train.valid and (trip.to == entity or (trip.from == entity and trips.is_loading(trip))) then
-      -- The game has counted these already.
-      if train.station ~= entity and train.path_end_stop ~= entity then count = count + 1 end
+  local unit = entity.unit_number
+  for _, way in ipairs({ "to", "from" }) do
+    for _, trip in ipairs(trips_at(way, unit)) do
+      local train = trip.train
+      if train.valid and (way == "to" or (trip.to_unit ~= unit and trips.is_loading(trip))) then
+        -- The game has counted these already.
+        if train.station ~= entity and train.path_end_stop ~= entity then count = count + 1 end
+      end
     end
   end
   return limit - count

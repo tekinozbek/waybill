@@ -8,6 +8,8 @@
 --                  these is gone, it was unplugged. A wire that never worked gives no alert.
 --   stop.trouble   the first trouble of its lines. One with an alert comes before the others.
 --   stop.alerted   true while that is shown as an alert
+--   stop.wires     { [color] = network id } of both wires
+--   storage.by_network = { [network id] = { [unit number of a stop] = true } }, from stop.wires
 local kinds = require("scripts.kinds")
 local goods = require("scripts.goods")
 local alerts = require("scripts.alerts")
@@ -92,25 +94,14 @@ function wires.read(stop, colors)
   return items
 end
 
--- How much of its item a line has here, or nil if that isn't known. A line by wire has many items, so say which.
-function wires.amount(stop, line, item)
-  item = item or line.item
-  if line.trouble or not item then return end
-  local total, signal = 0, goods.signal(item)
-  for color in pairs(wires.colors(stop, line, "stock")) do
-    total = total + stop.entity.get_signal(signal, CONNECTORS[color])
-  end
-  return math.max(0, total)
-end
-
--- If these wires of two stops are connected, so that both read the same stock. Within one tick, the game is asked
--- only once for each wire.
+-- The number of the network that a wire of a stop is in, or 0. Within one tick, the game is asked only once for each wire.
 local known
 function wires.start_tick() known = { red = {}, green = {} } end
 function wires.end_tick() known = nil end
 
-function wires.network_id(entity, color)
-  local unit_number = entity.unit_number
+-- Give the unit number too, if it's known.
+function wires.network_id(entity, color, unit_number)
+  unit_number = unit_number or entity.unit_number
   local id = known and known[color][unit_number]
   if not id then
     local wire = entity.get_wire_connector(CONNECTORS[color], false)
@@ -121,11 +112,57 @@ function wires.network_id(entity, color)
 end
 local network_id = wires.network_id
 
-function wires.connected(entity, colors, other, other_colors)
-  for color in pairs(colors) do
-    local id = network_id(entity, color)
+-- How much of its item a line has here, or nil if that isn't known. A line by wire has many items, so say which.
+function wires.amount(stop, line, item)
+  item = item or line.item
+  if line.trouble or not item then return end
+  local total, signal, entity = 0, goods.same_signal(item), stop.entity
+  local unit_number = entity.unit_number
+  for color in pairs(wires.colors(stop, line, "stock")) do
+    if network_id(entity, color, unit_number) ~= 0 then total = total + entity.get_signal(signal, CONNECTORS[color]) end
+  end
+  return math.max(0, total)
+end
+
+local function forget_networks(stop, unit_number)
+  for _, id in pairs(stop.wires or {}) do
+    local units = storage.by_network[id]
+    if units then
+      units[unit_number] = nil
+      if not next(units) then storage.by_network[id] = nil end
+    end
+  end
+  stop.wires = nil
+end
+
+local function note_networks(stop)
+  local unit_number = stop.entity.unit_number
+  local red, green = network_id(stop.entity, "red", unit_number), network_id(stop.entity, "green", unit_number)
+  if stop.wires and stop.wires.red == red and stop.wires.green == green then return end
+  forget_networks(stop, unit_number)
+  stop.wires = { red = red, green = green }
+  for _, id in pairs(stop.wires) do
     if id ~= 0 then
-      for other_color in pairs(other_colors) do if network_id(other, other_color) == id then return true end end
+      storage.by_network[id] = storage.by_network[id] or {}
+      storage.by_network[id][unit_number] = true
+    end
+  end
+end
+
+-- Looks at the networks of this stop again, also if it is set to "Not used".
+function wires.note(unit_number)
+  local stop = storage.stops[unit_number] or storage.unused[unit_number]
+  if stop and stop.entity.valid then note_networks(stop) end
+end
+
+function wires.init() storage.by_network = storage.by_network or {} end
+
+-- If these wires of two stops are connected, so that both read the same stock.
+function wires.connected(entity, colors, other, other_colors, unit_number, other_number)
+  for color in pairs(colors) do
+    local id = network_id(entity, color, unit_number)
+    if id ~= 0 then
+      for other_color in pairs(other_colors) do if network_id(other, other_color, other_number) == id then return true end end
     end
   end
   return false
@@ -134,18 +171,14 @@ end
 -- If all that a line of one stop has of an item is also counted by a line of another stop. Bringing it there would
 -- change nothing.
 function wires.same_stock(from, line, to, other, item)
-  local theirs, mine, signal, shared = wires.colors(from, line, "stock"), {}, goods.signal(item), false
-  for color in pairs(wires.colors(to, other, "stock")) do mine[network_id(to.entity, color)] = true end
-  mine[0] = nil
-  if not next(mine) then return false end
+  local theirs, mine, signal = wires.colors(from, line, "stock"), wires.colors(to, other, "stock"), nil
+  -- Most stops share nothing, and that is known sooner than what is on their wires.
+  if not wires.connected(from.entity, theirs, to.entity, mine) then return false end
   for color in pairs(theirs) do
-    if mine[network_id(from.entity, color)] then
-      shared = true
-    elseif from.entity.get_signal(signal, CONNECTORS[color]) > 0 then
-      return false
-    end
+    signal = signal or goods.same_signal(item)
+    if not wires.connected(from.entity, { [color] = true }, to.entity, mine) and from.entity.get_signal(signal, CONNECTORS[color]) > 0 then return false end
   end
-  return shared
+  return true
 end
 
 -- "none" without a wire, or what it reaches.
@@ -221,6 +254,7 @@ end
 
 -- Looks at the wires of a stop again.
 function wires.check(stop)
+  note_networks(stop)
   local found, first, lost = {}, nil, nil
   for _, line in ipairs(stop.lines) do
     local worked
@@ -235,7 +269,16 @@ function wires.check(stop)
   alert(stop, lost ~= nil)
 end
 
--- Call this before the settings of a stop are forgotten.
+-- An upgraded stop has another unit number.
+function wires.replace_stop(stop, old)
+  forget_networks(stop, old)
+  note_networks(stop)
+end
+
+-- Call this when a stop is gone.
+function wires.remove(stop, unit_number) forget_networks(stop, unit_number) end
+
+-- Call this before the settings of a stop are forgotten. It stays in its networks, because trains on their way finish their trip.
 function wires.forget(stop)
   if stop.entity.valid then alert(stop, false) end
 end

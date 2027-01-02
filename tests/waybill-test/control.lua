@@ -1278,5 +1278,10 @@ local RUNS = { save = save_run, trips = trips_run, depots = depots_run, panel = 
 script.on_event(defines.events.on_tick, function(event)
   storage.start = storage.start or event.tick
   local tick = event.tick - storage.start + 1
+  -- Only what is wrong is written, and only once.
+  if tick % 50 == 0 and not storage.wrong_lists then
+    storage.wrong_lists = hook("lists")
+    if storage.wrong_lists then same("the lists of trips and networks are right, tick " .. tick, storage.wrong_lists, nil) end
+  end
   RUNS[RUN](tick)
 end)

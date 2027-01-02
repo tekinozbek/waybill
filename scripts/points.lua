@@ -3,10 +3,12 @@
 -- what it still needs instead, as numbers above zero. It never says both, because they would add up. It belongs to
 -- the stop, so it stays with its wires when the train leaves.
 --   stop.points[place] = { entity, side = its direction towards the stop, wired = true if it has wires, picture = what is
---     drawn below the wagon, sent = what it says now, as text }
+--     drawn below the wagon, sent = what it says now, as text, stop = the unit number of its stop }
 --   stop.awaits = { places = list of { place }, till } places of a copied stop whose wires are still to come
 --   stop.track = { key, rails } the track that the points were made for, if it was long enough
 --   stop.visitor = the train that was there last
+--   stop.cars = { train = its id, trip, stage, list = { [place] = { car, kind = its type, needs } } } while it stays there. The stage is
+--     that of its trip, and "needs" is what it should pick up in all
 --   storage.parked = { list = unit numbers of stops with a train, has = the same as a set, next = where to go on }
 --   storage.own_points[unit number of a point] = the point in stop.points
 --   storage.loose = list of { entity, till, side } points without a stop, from a blueprint or a destroyed stop. When a stop makes
@@ -70,13 +72,13 @@ local function look_at_wires(point)
   end
 end
 
--- "list" is a list of { signal, amount }.
+-- "list" is a list of { name, amount, virtual = true if it is a virtual signal }, and "text" the same as text.
 local function say(point, list, text)
   if point.sent == text or not point.entity.valid then return end
   point.sent = text
   local filters = {}
   for i, part in ipairs(list) do
-    local value = part.signal
+    local value = part.virtual and { type = "virtual", name = part.name } or goods.signal(part.name)
     value.quality, value.comparator = value.quality or "normal", "="
     filters[i] = { value = value, min = part.amount }
   end
@@ -256,6 +258,12 @@ local function same_track(stop, key)
   return true
 end
 
+-- The game doesn't say that a train in manual mode stands there.
+local function find_visitor(stop)
+  local train = stop.entity.get_stopped_train() or stop.visitor
+  if train and train.valid then points.arrive(stop.entity, train) end
+end
+
 -- Adds, moves and removes the points of a stop. A point with a wire stays where it is when it isn't needed any
 -- more, so that a wrong click doesn't cost the player any wires. It goes when its wires are gone.
 function points.check(stop, unused)
@@ -291,14 +299,14 @@ function points.check(stop, unused)
     elseif not needed[place] and not has_wires(point.entity) then
       remove(stop, place)
     else
+      point.stop = entity.unit_number
       look_at_wires(point)
       if point.sent and not storage.parked.has[entity.unit_number] then say(point, {}, nil) end
     end
   end
 
   if next(stop.points) then
-    local train = entity.get_stopped_train()
-    if train then points.arrive(entity, train) end
+    find_visitor(stop)
   end
 
   local rail = entity.connected_rail
@@ -322,7 +330,7 @@ function points.check(stop, unused)
         local new = entity.surface.create_entity({ name = NAME, position = spot, direction = spot.direction, force = entity.force })
         if new then
           new.destructible, new.operable, new.minable_flag = false, false, false
-          point = { entity = new, side = spot.direction }
+          point = { entity = new, side = spot.direction, stop = entity.unit_number }
           stop.points[place], storage.own_points[new.unit_number] = point, point
         end
       end
@@ -335,13 +343,19 @@ end
 
 -- What a point says -------------------------------------------------------------------------------------
 
+-- Without a wire, nobody can read a point. points.check looks for new wires in each round.
+local function says_anything(stop)
+  for _, point in pairs(stop.points or {}) do if point.wired or point.sent then return true end end
+  return false
+end
+
 -- Call this when a train stands at a stop.
 function points.arrive(entity, train)
   local unit, parked = entity.unit_number, storage.parked
   local stop = storage.stops[unit] or storage.unused[unit]
   if not stop then return end
   stop.visitor = train
-  if parked.has[unit] or not next(stop.points or {}) then return end
+  if parked.has[unit] or not says_anything(stop) then return end
   parked.has[unit] = true
   parked.list[#parked.list + 1] = unit
 end
@@ -359,22 +373,23 @@ end
 -- below zero, so what loads a train doesn't work while one unloads at the same place.
 -- The kind of car is a virtual signal, so an inserter or a requester chest never takes it for an item.
 local KINDS = { locomotive = "signal-L", ["cargo-wagon"] = "signal-C", ["fluid-wagon"] = "signal-F" }
-local function about(car, needs, contents)
+local function about(car, type_, needs, contents)
   local list, text = {}, {}
-  local function add(signal, amount, name)
-    list[#list + 1] = { signal = signal, amount = amount }
+  local function add(name, amount, virtual)
+    list[#list + 1] = { name = name, amount = amount, virtual = virtual }
     text[#text + 1] = name .. "=" .. amount
   end
-  if KINDS[car.type] then add({ type = "virtual", name = KINDS[car.type] }, 1, KINDS[car.type]) end
+  local kind = KINDS[type_]
+  if kind then add(kind, 1, true) end
   if needs then
     local has = {}
     for _, part in ipairs(goods.in_wagon(car)) do has[part.item] = (has[part.item] or 0) + part.amount end
     for _, part in ipairs(needs) do
       local amount = part.amount - (has[part.item] or 0)
-      if amount > 0 then add(goods.signal(part.item), amount, part.item) end
+      if amount > 0 then add(part.item, amount) end
     end
   elseif contents then
-    for _, part in ipairs(goods.in_car(car)) do add(goods.signal(part.item), -part.amount, part.item) end
+    for _, part in ipairs(goods.in_car(car)) do add(part.item, -part.amount) end
   end
   return list, table.concat(text, " ")
 end
@@ -391,11 +406,13 @@ local function update(unit)
     train = entity.get_stopped_train()
     stop.visitor, here = train, train ~= nil
   end
-  if not here then
-    for _, point in pairs(stop.points or {}) do say(point, {}, nil) end
+  if not here or not says_anything(stop) then
+    for _, point in pairs(stop.points or {}) do if point.sent then say(point, {}, nil) end end
+    stop.cars = nil
     return false
   end
-  local trip, cars, needs = storage.trips[train.id], nil, {}
+  local id = train.id
+  local trip, cars = storage.trips[id], stop.cars
   local loads = trip and trip.stage == "loading" and trip.from == entity
   local unloads = trip and trip.stage == "unloading" and trip.to == entity
   -- At a station, the contents could make the player's inserters load more of the same, so they are only for unloading.
@@ -403,16 +420,20 @@ local function update(unit)
   local fuels = not unused and (stop.kind == "depot" or stop.kind == "fuel")
   unloads = unloads or not unused and stop.kind == "cleanup"
   local leaves = (trip or unused) and not loads and not unloads
-  if loads then
-    for _, planned in ipairs(trip.wagons or {}) do
+  if not (cars and cars.train == id and cars.trip == trip and cars.stage == (trip and trip.stage)) then
+    cars = { train = id, trip = trip, stage = trip and trip.stage, list = {} }
+    stop.cars = cars
+    local needs = {}
+    for _, planned in ipairs(loads and trip.wagons or {}) do
       if planned.wagon.valid then needs[planned.wagon.unit_number] = planned.load end
     end
+    for place, car in pairs(cars_at(train, entity)) do cars.list[place] = { car = car, kind = car.type, needs = needs[car.unit_number] } end
   end
   for place, point in pairs(stop.points or {}) do
     if point.wired and not leaves then
-      cars = cars or cars_at(train, entity)
-      if cars[place] then say(point, about(cars[place], needs[cars[place].unit_number], fuels or unloads and cars[place].type ~= "locomotive")) else say(point, {}, nil) end
-    else
+      local one = cars.list[place]
+      if one then say(point, about(one.car, one.kind, one.needs, fuels or unloads and one.kind ~= "locomotive")) else say(point, {}, nil) end
+    elseif point.sent then
       say(point, {}, nil)
     end
   end
@@ -434,7 +455,11 @@ function points.look_near(player)
   if not (stack and stack.valid_for_read and WIRES[stack.name]) then return end
   for _, entity in pairs(player.surface.find_entities_filtered({ name = NAME, position = player.position, radius = NEAR, force = player.force })) do
     local point = storage.own_points[entity.unit_number]
-    if point then look_at_wires(point) end
+    if point then
+      look_at_wires(point)
+      local stop = point.wired and (storage.stops[point.stop or 0] or storage.unused[point.stop or 0])
+      if stop and stop.entity.valid then find_visitor(stop) end
+    end
   end
 end
 

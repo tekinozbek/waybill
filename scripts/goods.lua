@@ -45,6 +45,13 @@ function goods.signal(key)
   return { type = about.type, name = about.name, quality = about.quality }
 end
 
+-- The same, but always the same table for the same goods. Only for asking the game, so never change it.
+function goods.same_signal(key)
+  local about = parse(key)
+  about.signal = about.signal or goods.signal(key)
+  return about.signal
+end
+
 -- For counting and inserting items.
 function goods.item(key)
   local about = parse(key)

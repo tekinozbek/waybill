@@ -125,6 +125,14 @@ These were decided with the owner. Don't change them without asking.
 - `scripts/overview.lua`: the overview window.
 - `scripts/network_row.lua`: the row of network buttons that both use, and the window to rename networks.
 
+To save time in each tick, the storage has lists that repeat other data: the trips from and to each stop (`storage.trips_at`), and
+the stops of each wire network (`storage.by_network`). Only `add_trip` and `remove_trip` in `scripts/trips.lua` may begin or end a
+trip. A new wire may be missing from the networks for up to a round, so they are looked up again before a train is sent. All
+test runs check both lists every 50 ticks.
+
+If a change needs new data in the storage, add a migration that fills it. Test packages keep their version, so the game doesn't
+call `on_configuration_changed` for them.
+
 ## Testing
 
 `bash tests/run.sh` tests the mod in the real game, without a window and without touching your own
@@ -150,7 +158,9 @@ else or drives by hand (`tests/waybill-test/strays.lua`). One checks what goes w
 that is gone, no fuel or an upgraded wagon (`tests/waybill-test/rescue.lua`). One checks how trains are used well: which
 train goes, when idle trains refuel and where they wait. One checks cleanup stops and buffers. One checks stops and trains that share something, such as a
 provider, a depot or a fuel stop. One checks buffers that leave things for stations, and loads that wait for a train that is
-nearly free (all four in `tests/waybill-test/fleet.lua`). One checks blueprints, copy and paste, and stops that are destroyed and
+nearly free. One checks items that only fill a train together, cargo from buffers, and wires, teams and older saves that change what
+Waybill remembers (all five in `tests/waybill-test/fleet.lua`). Two check copied trains, wagons and blueprints, and stops that are
+upgraded or set to "Not used" (`tests/waybill-test/swaps.lua`). One checks blueprints, copy and paste, and stops that are destroyed and
 built again (`tests/waybill-test/copies.lua`). One checks a player's own interrupts and trains, turns between stops, and unusual numbers
 on wires (`tests/waybill-test/edges.lua`). One uses the panels as a player would, on `tests/player.zip`, an empty
 map that has one. It also measures the overview with 300 rows. After the other tests, the speed test

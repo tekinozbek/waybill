@@ -114,7 +114,10 @@ script.on_event(defines.events.on_entity_renamed, function(event)
 end)
 
 script.on_event(defines.events.on_forces_merging, function(event) networks.merge(event.source, event.destination) end)
-script.on_event(defines.events.on_forces_merged, panel.close_all)
+script.on_event(defines.events.on_forces_merged, function()
+  trains.forget_homes()
+  panel.close_all()
+end)
 
 script.on_event("waybill-open", function(event) points.open(game.get_player(event.player_index)) end)
 

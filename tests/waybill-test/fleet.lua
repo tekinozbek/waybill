@@ -1019,6 +1019,79 @@ return function(test, part)
     end
   end
 
+  -- Waybill remembers which stops share their wires, and looks at each of them only once in a round. A wire that the player has
+  -- connected since then must count before a train is sent. The trip on the first track takes or brings what the other one sees.
+  local function at_once(run)
+    for _, file in ipairs({ "wires", "trains", "trips" }) do hook("call", file, "start_tick") end
+    run()
+    for _, file in ipairs({ "trips", "trains", "wires" }) do hook("call", file, "end_tick") end
+  end
+  local function connect(a, b) a.get_wire_connector(RED, true).connect_to(b.get_wire_connector(RED, true), false) end
+  for _, way in pairs({ "top", "bottom" }) do
+    for _, turned in pairs({ false, true }) do
+      cases[#cases + 1] = function()
+        local a, b = T.track(next_track_index()), T.track(next_track_index())
+        for _, track in pairs({ a, b }) do
+          iron(track, 1000, 1000)
+          track.train.manual_mode = true
+        end
+        local first
+        return function(tick)
+          if tick == 300 then
+            a.train.manual_mode = false
+            at_once(function() hook("dispatch", a.bottom) end)
+            first = trip(a.train) ~= nil
+            if way == "top" then b.top_chest.clear_items_inside() end
+            if turned then connect(b[way .. "_chest"], a[way .. "_chest"]) else connect(a[way .. "_chest"], b[way .. "_chest"]) end
+          end
+          if tick ~= 301 then return end -- a tick later, the signals are right
+          b.train.manual_mode = false
+          at_once(function() hook("dispatch", b.bottom) end)
+          same("a wire that was just connected counts, " .. way .. " " .. tostring(turned), { first, trip(b.train) }, { true })
+          b.train.manual_mode = true
+        end
+      end
+    end
+  end
+
+  -- A stop that is set to "Not used" still gets the train on its way, and another stop with the same chest knows that.
+  cases[#cases + 1] = function()
+    local a, b = T.track(next_track_index()), T.track(next_track_index())
+    for _, track in pairs({ a, b }) do
+      iron(track, 1000, 1000)
+      track.train.manual_mode = true
+    end
+    connect(a.bottom_chest, b.bottom_chest)
+    return function(tick)
+      if tick == 300 then
+        a.train.manual_mode, b.train.manual_mode = false, false
+        at_once(function() hook("dispatch", a.bottom) end)
+        hook("call", "stops", "set_kind", a.bottom, nil)
+      end
+      if tick == 350 then
+        hook("migrate")
+        same("an older save gets the lists of trips by stop", hook("lists"), nil)
+      end
+      if tick == 500 then same("a trip to a stop that isn't used counts at its wires", { trip(a.train) ~= nil, trip(b.train), say(b.bottom) }, { true, nil, "fine waybill.enough-shared" }) end
+    end
+  end
+
+  -- Waybill remembers the team of a train.
+  cases[#cases + 1] = function()
+    local track = T.track(next_track_index())
+    return function(tick)
+      if tick == 300 then
+        storage.old_team = game.create_force("old team")
+        for _, car in pairs(track.train.carriages) do car.force = storage.old_team end
+      end
+      if tick == 600 then
+        same("a train of another team", hook("home", track.train).force, storage.old_team.index)
+        game.merge_forces(storage.old_team, game.forces.player)
+      end
+      if tick == 601 then same("when teams merge, its trains change at once", { track.train.front_stock.force_index, hook("home", track.train).force }, { game.forces.player.index, game.forces.player.index }) end
+    end
+  end
+
   -- What a player sends with a bug report, after all of that.
   local function check_debug_file()
     local text = hook("call", "debug_file", "text")

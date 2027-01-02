@@ -9,7 +9,7 @@ local debug_file = {}
 
 local DEEPEST = 8 -- tables in tables
 -- Windows, what has a part of its own below, and lists that only repeat something else.
-local LEFT_OUT = { panels = true, history = true, stops = true, trains = true, trips = true, errands = true, own_points = true, providers = true, wire_providers = true }
+local LEFT_OUT = { panels = true, history = true, stops = true, trains = true, trips = true, errands = true, own_points = true, providers = true, wire_providers = true, trips_at = true, by_network = true }
 local STATES = {}
 for name, state in pairs(defines.train_state) do STATES[state] = name end
 

@@ -82,10 +82,10 @@ end
 local function find_busiest()
   local all, list, count = {}, {}, {}
   for unit, stop in pairs(storage.stops) do
-    local entity = stop.entity
-    if stop.used and kinds.has_lines(stop) and entity.valid and entity.connected_rail then
-      local used, at = used_now(stop), entity.position
-      if used >= RARE then all[#all + 1] = { unit = unit, force = entity.force.index, surface = entity.surface.index, x = at.x, y = at.y, used = used } end
+    local entity, used = stop.entity, stop.used and used_now(stop) or 0
+    if used >= RARE and kinds.has_lines(stop) and entity.valid and entity.connected_rail then
+      local at = entity.position
+      all[#all + 1] = { unit = unit, force = entity.force.index, surface = entity.surface.index, x = at.x, y = at.y, used = used }
     end
   end
   table.sort(all, function(a, b) return a.used > b.used or (a.used == b.used and a.unit < b.unit) end)
@@ -122,8 +122,9 @@ end
 
 -- If another train has a trip that still goes to this stop.
 local function expected(entity, id)
+  local unit = entity.unit_number
   for other, trip in pairs(storage.trips) do
-    if other ~= id and trip.train.valid and (trip.to == entity or (trip.from == entity and (trip.stage == "pick-up" or trip.stage == "loading"))) then return true end
+    if other ~= id and (trip.to_unit == unit or (trip.from_unit == unit and (trip.stage == "pick-up" or trip.stage == "loading"))) and trip.train.valid then return true end
   end
   return false
 end
@@ -415,8 +416,9 @@ end
 -- The places to try now: the best ones that aren't known to have no way, and the one that waited longest. The train
 -- can't stay at "avoid". With "early", it leaves fuel stops alone that a train with less fuel waits for.
 local function to_try(record, kind, avoid, near, early)
-  local train, claimed, list, oldest, since = record.train, claimed_by_others(record.train), {}, nil, nil
+  local train, claimed, list, oldest, since = record.train, nil, {}, nil, nil
   local function is_free(entity)
+    claimed = claimed or claimed_by_others(train)
     local wanted = early and storage.fuel_wanted[entity.unit_number]
     return entity ~= avoid and not (wanted and game.tick - wanted < QUEUE) and not taken(entity, train, claimed)
   end
@@ -553,7 +555,8 @@ function errands.check_fuel(record)
   local thirsty = low_on_fuel(record.train) or nil
   if thirsty ~= record.thirsty then
     history.add(thirsty and "train %d: is low on fuel" or "train %d: has enough fuel", record.id)
-    record.thirsty, record.free = thirsty, nil
+    record.thirsty = thirsty
+    trains.forget_free(record)
   end
 end
 

@@ -151,9 +151,50 @@ remote.add_interface("waybill-test-hook", {
     return count
   end,
   queue = function() return #storage.round.queue end,
+  -- What is wrong with the lists of trips by stop and of stops by wire network, or nil.
+  lists = function()
+    local count = 0
+    for way, all in pairs(storage.trips_at) do
+      for unit, list in pairs(all) do
+        if #list == 0 then return "an empty list" end
+        for _, trip in ipairs(list) do
+          count = count + 1
+          if storage.trips[trip.train.valid and trip.train.id or 0] ~= trip and trip.train.valid then return "a trip that is over" end
+          if trip[way .. "_unit"] ~= unit then return "a trip at the wrong stop" end
+          if trip[way].valid and trip[way].unit_number ~= unit then return "another stop" end
+        end
+      end
+    end
+    if count ~= 2 * table_size(storage.trips) then return "not as many as there are trips" end
+    count = 0
+    for id, units in pairs(storage.by_network) do
+      for unit in pairs(units) do
+        local stop = storage.stops[unit] or storage.unused[unit]
+        if not stop then return "a stop that is gone" end
+        if id == 0 or stop.wires.red ~= id and stop.wires.green ~= id then return "a wrong network" end
+        count = count + 1
+      end
+    end
+    for _, all in pairs({ storage.stops, storage.unused }) do
+      for _, stop in pairs(all) do
+        local wires = stop.wires or { red = 0, green = 0 }
+        count = count - (wires.red ~= 0 and 1 or 0) - (wires.green ~= 0 and wires.green ~= wires.red and 1 or 0)
+      end
+    end
+    if count ~= 0 then return "not as many networks as the stops have" end
+  end,
+  -- As if the save came from a version without these lists.
+  migrate = function()
+    storage.trips_at, storage.by_network = nil, nil
+    for _, trip in pairs(storage.trips) do trip.from_unit, trip.to_unit = nil, nil end
+    for _, all in pairs({ storage.stops, storage.unused }) do for _, stop in pairs(all) do stop.wires = nil end end
+    test_migration()
+  end,
+  home = function(train) return trains.home(storage.trains[train.id]) end,
   round_tick = function() rounds.on_tick({ tick = storage.round.tick + 61 }) end,
 })
 LUA
+  { echo "function test_migration()"; cat "$repo/migrations/waybill-trips-by-stop.lua"; echo "end"; } >> "$dir/mods/waybill/control.lua"
   cp -r "$here/waybill-test" "$dir/mods/waybill-test"
   echo "return \"$1\"" > "$dir/mods/waybill-test/run.lua"
   cat > "$dir/mods/mod-list.json" <<JSON

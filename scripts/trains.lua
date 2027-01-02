@@ -5,6 +5,7 @@
 -- Asking the game takes time, so two things are kept in the record until something changes:
 --   facts   what the train is made of and what its wagons can take, see trains.facts
 --   free    "free", or why it can't take a trip, see trains.not_free
+--   home    its team and its surface, see trains.home
 -- A record also has no_way, see trains.no_way_since, and away, see away.lua.
 local goods = require("scripts.goods")
 
@@ -22,8 +23,25 @@ end
 local function force_of(train) return train.front_stock.force end
 
 function trains.settings(record)
-  local groups = storage.groups[force_of(record.train).index]
-  return record.group and groups and groups[record.group] or record
+  if not record.group then return record end
+  local groups = storage.groups[record.train.front_stock.force_index]
+  return groups and groups[record.group] or record
+end
+
+-- Where a train counts: { force, surface }, as their indexes. It's read again in each round.
+function trains.home(record)
+  local home = record.home
+  if not home then
+    local front = record.train.front_stock
+    home = { force = front.force_index, surface = front.surface_index }
+    record.home = home
+  end
+  return home
+end
+
+-- Call this when trains may belong to another team now.
+function trains.forget_homes()
+  for _, record in pairs(storage.trains) do record.home = nil end
 end
 
 -- Drops the settings of a group that has no trains.
@@ -229,23 +247,33 @@ function trains.facts(record)
   return facts
 end
 
+-- Call this when a train may be free or not free now.
+local classes -- see trains.classes
+function trains.forget_free(record)
+  record.free = nil
+  if classes then classes.free = nil end
+end
+
 -- Call this now and then, because no event says that the player changed a wagon. While a trip blocks slots,
 -- the wagons don't say what they can take.
 function trains.look_again(record)
   local trip = storage.trips[record.id]
-  record.free = nil
+  trains.forget_free(record)
+  record.home = nil
   if not (trip and trip.bars) then record.facts = nil end
 end
 
 -- Call this when the mods have changed, because a quality, an item or the size of a wagon may be different now.
 function trains.forget_facts()
-  for _, record in pairs(storage.trains) do record.facts, record.free = nil, nil end
+  for _, record in pairs(storage.trains) do record.facts, record.free, record.home = nil, nil, nil end
 end
 
 -- Call this when a train may have become free, or not free any more.
 function trains.changed(id)
   local record = storage.trains[id]
-  if record then record.free, record.no_way = nil, nil end
+  if not record then return end
+  trains.forget_free(record)
+  record.no_way = nil
 end
 
 -- A place with a * takes cargo and fluid wagons, but all wagons on such places must be the same. Or else a train for items
@@ -356,6 +384,16 @@ function trains.capacity(facts, item)
   return total * stack, first * stack
 end
 
+-- If nothing at all fits in any more.
+function trains.is_packed(wagons)
+  if wagons.tank > 0 then return false end
+  for _, slots in ipairs(wagons) do
+    if slots.any > 0 then return false end
+    for _, one in ipairs(slots.only) do if one.count > 0 then return false end end
+  end
+  return true
+end
+
 -- If no more of the items in this load fits in, and nothing else either. Slots that the player keeps for other
 -- items don't count. A fluid is always a full load.
 function trains.is_full(wagons, load)
@@ -376,9 +414,8 @@ function trains.can_take(facts, load)
 end
 
 -- With many trains, looking at each of them for each line takes too long. Most trains are like many others, so
--- they are put together: { force and surface = their indexes, networks, facts, records, at = where the front of
--- each train is, by its id, fit }. It is made at most once in a tick.
-local classes
+-- they are put together: { force and surface = their indexes, networks, names = the ids of these as text, facts, records, at = where
+-- the front of each train is, by its id, see trains.position, fit }. It is made at most once in a tick.
 function trains.start_tick() classes = {} end
 function trains.end_tick() classes = nil end
 
@@ -387,22 +424,65 @@ function trains.classes()
   local list, by_key = {}, {}
   for _, record in pairs(storage.trains) do
     if record.train.valid then
-      local front, networks, facts = record.train.front_stock, trains.settings(record).networks, trains.facts(record)
-      local force, surface = front.force.index, front.surface.index
-      local key = { force, surface, facts.key, "" }
-      for id in pairs(networks) do key[#key + 1] = id end
-      key = table.concat(key, "|")
-      local class = by_key[key]
+      local home, facts = trains.home(record), trains.facts(record)
+      local group = record.group and storage.groups[home.force]
+      local networks, names = (group and group[record.group] or record).networks, ""
+      if next(networks) then
+        local ids = {}
+        for id in pairs(networks) do ids[#ids + 1] = id end
+        names = table.concat(ids, "|")
+      end
+      local alike, class = by_key[facts.key], nil
+      if not alike then
+        alike = {}
+        by_key[facts.key] = alike
+      end
+      for _, one in ipairs(alike) do
+        if one.force == home.force and one.surface == home.surface and one.names == names then
+          class = one
+          break
+        end
+      end
       if not class then
-        class = { force = force, surface = surface, networks = networks, facts = facts, records = {}, at = {}, fit = {} }
-        by_key[key], list[#list + 1] = class, class
+        class = { force = home.force, surface = home.surface, networks = networks, names = names, facts = facts, records = {}, at = {}, fit = {}, capacity = {} }
+        alike[#alike + 1], list[#list + 1] = class, class
       end
       class.records[#class.records + 1] = record
-      class.at[record.id] = front.position
     end
   end
   if classes then classes.list = list end
   return list
+end
+
+-- Where the front of this train is. Most trains of a class aren't free, so nobody asks for that.
+function trains.position(class, record)
+  local at = class.at[record.id]
+  if not at then
+    at = record.train.front_stock.position
+    class.at[record.id] = at
+  end
+  return at
+end
+
+-- The same as trains.capacity for a train of this class.
+function trains.class_capacity(class, item)
+  local one = class.capacity[item]
+  if not one then
+    one = { trains.capacity(class.facts, item) }
+    class.capacity[item] = one
+  end
+  return one[1], one[2]
+end
+
+-- Which trains are free, see find_free in dispatch.lua. It stays the same in a tick until something happens to a train.
+function trains.known_free(force)
+  local one = classes and classes.free and classes.free[force]
+  if one then return one.free, one.any end
+end
+function trains.know_free(force, free, any)
+  if not classes then return end
+  classes.free = classes.free or {}
+  classes.free[force] = { free = free, any = any }
 end
 
 function trains.class_fits(class, stop)
@@ -643,8 +723,9 @@ local function ends_at(rail_end, rail)
   return false
 end
 function trains.is_at(train, entity)
+  if train.speed ~= 0 then return false end
   local rail = entity.connected_rail
-  return rail ~= nil and train.speed == 0 and (ends_at(train.front_end, rail) or ends_at(train.back_end, rail))
+  return rail ~= nil and (ends_at(train.front_end, rail) or ends_at(train.back_end, rail))
 end
 
 -- If the player drove the train a bit too far. The game finds no way back to the stop then.

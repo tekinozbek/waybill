@@ -221,11 +221,11 @@ end
 -- the same goods in circles.
 local function find_providers_for(stop, needs)
   local list, by_stop, trouble = {}, {}, {}
-  local force, surface = stop.entity.force, stop.entity.surface
+  local force, surface = stop.entity.force_index, stop.entity.surface_index
   local function add(need, entry)
     local from = storage.stops[entry.stop]
     if not from or from == stop or not kinds.has_lines(from) or not from.entity.valid then return end
-    if from.entity.force ~= force or from.entity.surface ~= surface then return end
+    if from.entity.force_index ~= force or from.entity.surface_index ~= surface then return end
     local line = line_of(from, entry.line)
     if not line or line.way ~= "provide" then return end
     if line.whole and not (line.items and line.items[need.item]) or not line.whole and line.item ~= need.item then return end
@@ -262,7 +262,9 @@ end
 -- The free trains of each class, and why the others aren't free. Only trains that were free when this round
 -- began count. So the stops choose in the right order, also when a train gets free in the middle of a round.
 local function find_free(force)
-  local free, any = {}, false
+  local free, any = trains.known_free(force.index)
+  if free then return free, any end
+  free, any = {}, false
   for _, class in ipairs(trains.classes()) do
     if class.force == force.index then
       any = true
@@ -279,6 +281,7 @@ local function find_free(force)
       free[#free + 1] = about
     end
   end
+  trains.know_free(force.index, free, any)
   return free, any
 end
 
@@ -328,7 +331,7 @@ local function why_not(stop, need, provider, given, free, any_train, shares)
       serves = true
       if about.why and about.why[1] == "other-cars" then other = about.why[2] end
       if provider.fits[class] then
-        local full = trains.capacity(class.facts, item)
+        local full = trains.class_capacity(class, item)
         if full > 0 then
           fits = true
           local amount = goods.is_fluid(item) and full or need.smallest or (need.wire and 1) or full
@@ -422,10 +425,11 @@ local function make_load(stop, needs, provider, class, small_coming, later)
         small, part.urgent = small or not small_coming, not small_coming
       elseif need.nearly_out then
         -- A few pieces that only fill up a train aren't urgent.
-        local _, wagon = trains.capacity(class.facts, need.item)
+        local _, wagon = trains.class_capacity(class, need.item)
         part.urgent = amount >= math.min(wagon, need.space)
       end
       urgent = urgent or part.urgent or false
+      if trains.is_packed(wagons) then break end
     end
   end
   if #load == 0 then return end
@@ -515,6 +519,16 @@ local function waited_longer(a, b)
   return better(a, b)
 end
 
+-- How near a train has to be to get into a list. The trains of a class that aren't at one of the stops only differ in that, so
+-- most of them don't need a closer look. Also gives since when the last choice has no way.
+local function limit_of(choices, choice)
+  local last = choices[MOST_TRIES]
+  if not last then return math.huge, math.huge end
+  choice.here = false
+  local first = goes_first(choice, last)
+  return first == nil and last.distance or first and math.huge or -1, last.no_way
+end
+
 -- Keeps the first few choices in this order.
 local function offer(choices, choice, before)
   local place = #choices + 1
@@ -602,6 +616,17 @@ local function still_good(stop, choice)
   return trains.can_take(facts, choice.load.parts) and trains.fits(facts, stop) and trains.fits(facts, choice.from.stop)
 end
 
+-- If nobody has connected a wire in the last seconds that changes what this load can be.
+local function wires_are_known(stop, choice)
+  local coming, from = {}, choice.from.stop
+  for i, part in ipairs(choice.load.parts) do coming[i] = trips.coming(stop, part.need.line, part.item) end
+  trips.count_exactly()
+  for i, part in ipairs(choice.load.parts) do
+    if trips.coming(stop, part.need.line, part.item) ~= coming[i] or to_give(from, part.given.line, part.item) < part.amount then return false end
+  end
+  return true
+end
+
 -- Finds a train that will be free within this many ticks, and would still be there earlier than the one that was chosen: it
 -- unloads its last items, or it has just ended its trip and gets a new one from the next round on. Gives its id, or nil.
 -- Looking for a way takes long, so this only tries the few that could be there first.
@@ -609,7 +634,7 @@ local function nearly_free(stop, choice, longest)
   local provider, train = choice.from, choice.record.train
   local most = choice.to_provider / trains.top_speed(train) - WORTH_WAITING
   if choice.load.urgent or most <= 0 then return end
-  local force, surface, goal = train.front_stock.force, train.front_stock.surface, provider.stop.entity.position
+  local home, goal = trains.home(choice.record), provider.stop.entity.position
   local function would_do(record)
     local own, facts = trains.settings(record).networks, trains.facts(record)
     if facts.stacks > trains.facts(choice.record).stacks or (errands.fuel(record.train) or 1) < errands.LOW then return false end
@@ -624,10 +649,11 @@ local function nearly_free(stop, choice, longest)
   end
   local list = {}
   for id, record in pairs(storage.trains) do
-    if record.train.valid and record.at and storage.stops[record.at] and storage.stops[record.at].entity.valid
-      and record.train.front_stock.force == force and record.train.front_stock.surface == surface then
-      local trip = storage.trips[id]
-      local left = trip and trip.to == storage.stops[record.at].entity and trips.time_left(trip)
+    local trip, stop_at = storage.trips[id], storage.stops[record.at or 0]
+    -- Most trains are on their way, or had nothing to do before.
+    if stop_at and (trip and trip.stage == "unloading" or not trip and (not record.since or record.since > storage.round.tick)) and record.train.valid and stop_at.entity.valid
+      and trains.home(record).force == home.force and trains.home(record).surface == home.surface then
+      local left = trip and trip.to == stop_at.entity and trips.time_left(trip)
       if not trip and not trains.seems_not_free(record) and record.since > storage.round.tick and trains.is_at(record.train, storage.stops[record.at].entity) then left = 0 end
       if left and left <= longest then
         -- No track is shorter than the straight line.
@@ -772,20 +798,34 @@ local function send(stop, needs, only_keep)
         local since, told = trains.no_way_since(provider.stop, trains.way_key(entity, class.facts)), false
         local choice, unit_number = { from = provider, load = load, priority = priority, stacks = class.facts.stacks }, provider.stop.entity.unit_number
         local may_block = here[1] or provider.in_the_way[1]
+        local nearest = limit_of(best, choice)
+        local near, latest = limit_of(oldest, choice)
         if places <= 0 then
           full_stop = entity
         elseif provider.places <= 0 then
           full_stop = full_stop or provider.stop.entity
         end
+        -- With many idle trains, this runs more often than anything else.
+        local x, y, heads, idle_there = at.x, at.y, class.at, provider.idle
         for _, record in ipairs(places > 0 and provider.places > 0 and about.records or {}) do
           if not (may_block and blocked(record, provider, load)) then
-            local head = class.at[record.id]
-            choice.record, choice.distance = record, math.abs(head.x - at.x) + math.abs(head.y - at.y) + rest
-            choice.here = record == idle or record == provider.idle
-            choice.no_way = math.max(since, trains.no_way_since(record, unit_number))
-            offer(oldest, choice, waited_longer)
-            if trains.is_new_way(choice.no_way) then
-              offer(best, choice, better)
+            local id, failed, ways = record.id, since, record.no_way
+            local head = heads[id] or trains.position(class, record)
+            local away_x, away_y = head.x - x, head.y - y
+            local distance = (away_x < 0 and -away_x or away_x) + (away_y < 0 and -away_y or away_y) + rest
+            local is_here = record == idle or record == idle_there
+            if ways and ways[unit_number] and ways[unit_number] > failed then failed = ways[unit_number] end
+            if is_here or failed < latest or failed == latest and distance <= near then
+              choice.record, choice.distance, choice.here, choice.no_way = record, distance, is_here, failed
+              offer(oldest, choice, waited_longer)
+              near, latest = limit_of(oldest, choice)
+            end
+            if failed == 0 or trains.is_new_way(failed) then
+              if is_here or distance <= nearest then
+                choice.record, choice.distance, choice.here, choice.no_way = record, distance, is_here, failed
+                offer(best, choice, better)
+                nearest = limit_of(best, choice)
+              end
             elseif not told then
               no_way(record, provider.stop.entity, load)
               told = true
@@ -853,7 +893,7 @@ local function send(stop, needs, only_keep)
         end
         break
       end
-      local ready = reached
+      local ready = reached and wires_are_known(stop, choice)
       for _, at in ipairs(ready and { entity, from } or {}) do
         if ready and not errands.make_room(at, train.id) then
           ready = false

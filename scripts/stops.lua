@@ -44,6 +44,7 @@ function stops.init()
   for _, list in pairs({ storage.stops, storage.unused }) do
     for _, stop in pairs(list) do if stop.entity.valid then stops.note_place(stop) end end
   end
+  wires.init()
 end
 
 -- An upgrade destroys the old stop and makes a new one in its place, in the same tick. The new one gets the settings and the
@@ -57,7 +58,9 @@ function stops.replace(entity)
         history.add("stop %s: was upgraded", history.stop(entity))
         script.register_on_object_destroyed(entity)
         list[old], list[new] = nil, stop
-        stop.entity, stop.visitor, stop.track = entity, nil, nil
+        stop.entity, stop.visitor, stop.track, stop.cars = entity, nil, nil, nil
+        wires.replace_stop(stop, old)
+        for _, point in pairs(stop.points or {}) do point.stop = new end
         return old
       end
     end
@@ -104,7 +107,9 @@ function stops.set_kind(entity, kind)
 end
 
 function stops.remove(unit_number)
-  points.remove_all(storage.stops[unit_number] or storage.unused[unit_number])
+  local stop = storage.stops[unit_number] or storage.unused[unit_number]
+  points.remove_all(stop)
+  if stop then wires.remove(stop, unit_number) end
   storage.stops[unit_number], storage.unused[unit_number] = nil, nil
 end
 
